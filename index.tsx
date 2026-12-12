@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { 
   Home as HomeIcon, 
@@ -14,21 +14,46 @@ import {
   Sun, 
   Moon, 
   Clock, 
-  ChevronRight, 
   ChevronLeft, 
   ArrowRight, 
   Home, 
   Languages,
+  LoaderCircle,
   MessageCircleQuestion,
   Sparkles,
-  SendHorizontal
+  SendHorizontal,
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { MhahPanchang } from 'mhah-panchang';
 
 // --- Types & Constants ---
 
 type View = 'home' | 'panchang' | 'saved' | 'about' | 'category' | 'ask' | 'horoscope';
 type Lang = 'hi' | 'en';
+
+const CosmicBackground = React.lazy(() => import('./CosmicBackground'));
+
+interface SavedMuhurat {
+  id: string;
+  categoryId: string;
+  date: string;
+  day: string;
+  timeRange: string;
+  label: string;
+}
+
+interface Location {
+  latitude: number;
+  longitude: number;
+  timeZone: string;
+}
+
+interface LocalDateParts {
+  year: number;
+  month: number;
+  day: number;
+}
 
 interface TranslationSet {
   title: string;
@@ -39,6 +64,7 @@ interface TranslationSet {
   upcomingMuhurats: string;
   saveButton: string;
   saveSuccess: string;
+  deleteSaved: string;
   noSaved: string;
   noSavedSub: string;
   exploreNow: string;
@@ -85,6 +111,7 @@ const translations: Record<Lang, TranslationSet> = {
     upcomingMuhurats: "आगामी शुभ मुहूर्त",
     saveButton: "यह मुहूर्त सहेजें",
     saveSuccess: "मुहूर्त सफलतापूर्वक सहेजा गया",
+    deleteSaved: "हटाएं",
     noSaved: "कोई सहेजा गया मुहूर्त नहीं",
     noSavedSub: "आपके शुभ मुहूर्त यहां दिखाई देंगे।",
     exploreNow: "अभी खोजें",
@@ -146,6 +173,7 @@ const translations: Record<Lang, TranslationSet> = {
     upcomingMuhurats: "Upcoming Shubh Muhurats",
     saveButton: "Save this Muhurat",
     saveSuccess: "Muhurat saved successfully",
+    deleteSaved: "Delete",
     noSaved: "No Saved Muhurats",
     noSavedSub: "Your auspicious dates will appear here for easy access.",
     exploreNow: "Explore Now",
@@ -211,25 +239,260 @@ const CATEGORIES_META = [
   { id: 'horoscope', icon: Sparkles }
 ];
 
+const DEFAULT_LOCATION: Location = {
+  latitude: 19.076,
+  longitude: 72.8777,
+  timeZone: 'Asia/Kolkata'
+};
+
+const TITHI_NAMES: Record<Lang, string[]> = {
+  hi: ['प्रतिपदा', 'द्वितीया', 'तृतीया', 'चतुर्थी', 'पंचमी', 'षष्ठी', 'सप्तमी', 'अष्टमी', 'नवमी', 'दशमी', 'एकादशी', 'द्वादशी', 'त्रयोदशी', 'चतुर्दशी', 'पूर्णिमा', 'प्रतिपदा', 'द्वितीया', 'तृतीया', 'चतुर्थी', 'पंचमी', 'षष्ठी', 'सप्तमी', 'अष्टमी', 'नवमी', 'दशमी', 'एकादशी', 'द्वादशी', 'त्रयोदशी', 'चतुर्दशी', 'अमावस्या'],
+  en: ['Pratipada', 'Dvitiya', 'Tritiya', 'Chaturthi', 'Panchami', 'Shashthi', 'Saptami', 'Ashtami', 'Navami', 'Dashami', 'Ekadashi', 'Dwadashi', 'Trayodashi', 'Chaturdashi', 'Purnima', 'Pratipada', 'Dvitiya', 'Tritiya', 'Chaturthi', 'Panchami', 'Shashthi', 'Saptami', 'Ashtami', 'Navami', 'Dashami', 'Ekadashi', 'Dwadashi', 'Trayodashi', 'Chaturdashi', 'Amavasya']
+};
+
+const NAKSHATRA_NAMES: Record<Lang, string[]> = {
+  hi: ['अश्विनी', 'भरणी', 'कृत्तिका', 'रोहिणी', 'मृगशिरा', 'आर्द्रा', 'पुनर्वसु', 'पुष्य', 'आश्लेषा', 'मघा', 'पूर्वा फाल्गुनी', 'उत्तर फाल्गुनी', 'हस्त', 'चित्रा', 'स्वाति', 'विशाखा', 'अनुराधा', 'ज्येष्ठा', 'मूल', 'पूर्वाषाढ़ा', 'उत्तराषाढ़ा', 'श्रवण', 'धनिष्ठा', 'शतभिषा', 'पूर्वा भाद्रपद', 'उत्तर भाद्रपद', 'रेवती'],
+  en: ['Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashirsha', 'Ardra', 'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha', 'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati']
+};
+
+const YOGA_NAMES: Record<Lang, string[]> = {
+  hi: ['विष्कम्भ', 'प्रीति', 'आयुष्मान', 'सौभाग्य', 'शोभन', 'अतिगण्ड', 'सुकर्मा', 'धृति', 'शूल', 'गण्ड', 'वृद्धि', 'ध्रुव', 'व्याघात', 'हर्षण', 'वज्र', 'सिद्धि', 'व्यतीपात', 'वरीयान', 'परिघ', 'शिव', 'सिद्ध', 'साध्य', 'शुभ', 'शुक्ल', 'ब्रह्म', 'इन्द्र', 'वैधृति'],
+  en: ['Vishkambha', 'Priti', 'Ayushman', 'Saubhagya', 'Shobhana', 'Atiganda', 'Sukarma', 'Dhriti', 'Shula', 'Ganda', 'Vriddhi', 'Dhruva', 'Vyaghata', 'Harshana', 'Vajra', 'Siddhi', 'Vyatipata', 'Variyana', 'Parigha', 'Shiva', 'Siddha', 'Sadhya', 'Shubha', 'Shukla', 'Brahma', 'Indra', 'Vaidhriti']
+};
+
+const KARANA_NAMES: Record<Lang, string[]> = {
+  hi: ['बव', 'बालव', 'कौलव', 'तैतिल', 'गर', 'वणिज', 'विष्टि', 'शकुनि', 'चतुष्पद', 'नाग', 'किंस्तुघ्न'],
+  en: ['Bava', 'Balava', 'Kaulava', 'Taitila', 'Garaja', 'Vanija', 'Vishti', 'Shakuni', 'Chatushpada', 'Naga', 'Kimstughna']
+};
+
+const CATEGORY_RULES: Record<string, { tithis: number[]; nakshatras: number[] }> = {
+  marriage: { tithis: [2, 3, 5, 7, 10, 11, 13], nakshatras: [3, 4, 9, 11, 12, 14, 16, 18, 20, 25, 26] },
+  housewarming: { tithis: [2, 3, 5, 7, 10, 11, 12, 13], nakshatras: [3, 4, 7, 11, 13, 16, 20, 21, 22, 23, 25, 26] },
+  naming: { tithis: [2, 3, 5, 7, 10, 11, 13], nakshatras: [0, 3, 4, 6, 7, 12, 14, 16, 21, 22, 23, 26] },
+  vehicle: { tithis: [2, 3, 5, 7, 10, 11, 13], nakshatras: [0, 3, 4, 6, 7, 12, 13, 14, 16, 21, 22, 26] },
+  business: { tithis: [2, 3, 5, 7, 10, 11, 13], nakshatras: [0, 3, 4, 7, 12, 13, 14, 16, 21, 22, 26] },
+  festival: { tithis: [1, 2, 3, 5, 6, 7, 10, 11, 12, 13, 15], nakshatras: Array.from({ length: 27 }, (_, index) => index) }
+};
+
+const WEEKDAY_NAMES: Record<Lang, string[]> = {
+  hi: ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'],
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+};
+
+const CHOGHADIYA_BY_WEEKDAY = [
+  ['Udveg', 'Char', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg'],
+  ['Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit'],
+  ['Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog'],
+  ['Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg', 'Char', 'Labh'],
+  ['Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal', 'Shubh'],
+  ['Char', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog', 'Udveg', 'Char'],
+  ['Kaal', 'Shubh', 'Rog', 'Udveg', 'Char', 'Labh', 'Amrit', 'Kaal']
+];
+
+const getDateParts = (date: Date, timeZone: string): LocalDateParts => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric'
+  }).formatToParts(date);
+  return {
+    year: Number(parts.find(part => part.type === 'year')?.value),
+    month: Number(parts.find(part => part.type === 'month')?.value),
+    day: Number(parts.find(part => part.type === 'day')?.value)
+  };
+};
+
+const dateAtLocalNoon = (parts: LocalDateParts, timeZone: string): Date => {
+  const targetTime = Date.UTC(parts.year, parts.month - 1, parts.day, 12);
+  let timestamp = targetTime;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const localParts = getDateParts(new Date(timestamp), timeZone);
+    const localTime = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      hour: 'numeric',
+      minute: 'numeric'
+    }).formatToParts(new Date(timestamp));
+    const hour = Number(localTime.find(part => part.type === 'hour')?.value);
+    const minute = Number(localTime.find(part => part.type === 'minute')?.value);
+    const representedLocalTime = Date.UTC(localParts.year, localParts.month - 1, localParts.day, hour, minute);
+    timestamp += targetTime - representedLocalTime;
+  }
+  return new Date(timestamp);
+};
+
+const formatTime = (date: Date, timeZone: string, lang: Lang): string =>
+  new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
+
+const formatRange = (start: Date, end: Date, timeZone: string, lang: Lang): string =>
+  `${formatTime(start, timeZone, lang)} - ${formatTime(end, timeZone, lang)}`;
+
+const getDayWindows = (date: Date, latitude: number, longitude: number, timeZone: string) => {
+  const panchang = new MhahPanchang();
+  const sun = panchang.sunTimer(date, latitude, longitude);
+  const sunrise = sun.sunRise as Date;
+  const sunset = sun.sunSet as Date;
+  const daylight = sunset.getTime() - sunrise.getTime();
+  if (!Number.isFinite(daylight) || daylight <= 0) return null;
+
+  const weekday = getDateParts(date, timeZone);
+  const weekdayNumber = new Date(Date.UTC(weekday.year, weekday.month - 1, weekday.day)).getUTCDay();
+  const segmentLength = daylight / 8;
+  const choghadiya = CHOGHADIYA_BY_WEEKDAY[weekdayNumber];
+  const windows = choghadiya.flatMap((name, index) => {
+    if (!['Amrit', 'Shubh', 'Labh'].includes(name)) return [];
+    const start = new Date(sunrise.getTime() + segmentLength * index);
+    const end = new Date(sunrise.getTime() + segmentLength * (index + 1));
+    return [{ start, end }];
+  });
+  const abhijitDuration = daylight / 15;
+  const solarNoon = sun.solarNoon as Date;
+  windows.push({
+    start: new Date(solarNoon.getTime() - abhijitDuration / 2),
+    end: new Date(solarNoon.getTime() + abhijitDuration / 2)
+  });
+  windows.sort((first, second) => first.start.getTime() - second.start.getTime());
+  return { sunrise, sunset, daylight, solarNoon, windows };
+};
+
+const getDailyPanchang = (location: Location, now: Date) => {
+  const dateParts = getDateParts(now, location.timeZone);
+  const date = dateAtLocalNoon(dateParts, location.timeZone);
+  const panchang = new MhahPanchang();
+  const calendar = panchang.calendar(date, location.latitude, location.longitude);
+  const day = getDayWindows(date, location.latitude, location.longitude, location.timeZone);
+  if (!day) return null;
+
+  const weekday = new Date(Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day)).getUTCDay();
+  const rahuSegments = [8, 2, 7, 5, 6, 4, 3];
+  const segmentLength = day.daylight / 8;
+  const rahuStart = new Date(day.sunrise.getTime() + segmentLength * (rahuSegments[weekday] - 1));
+
+  return {
+    tithiIndex: calendar.Tithi.ino as number,
+    pakshaIndex: calendar.Paksha.ino as number,
+    nakshatraIndex: calendar.Nakshatra.ino as number,
+    yogaIndex: calendar.Yoga.ino as number,
+    karanaIndex: calendar.Karna.ino as number,
+    sunrise: day.sunrise,
+    sunset: day.sunset,
+    rahuStart,
+    rahuEnd: new Date(rahuStart.getTime() + segmentLength),
+    abhijitStart: new Date(day.solarNoon.getTime() - day.daylight / 30),
+    abhijitEnd: new Date(day.solarNoon.getTime() + day.daylight / 30)
+  };
+};
+
+const isSavedMuhurat = (value: unknown): value is SavedMuhurat => {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return ['id', 'categoryId', 'date', 'day', 'timeRange', 'label']
+    .every((key) => typeof item[key] === 'string');
+};
+
+const loadSavedMuhurats = (): SavedMuhurat[] => {
+  try {
+    const saved = localStorage.getItem('savedMuhurats');
+    if (!saved) return [];
+    const parsed: unknown = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed.filter(isSavedMuhurat) : [];
+  } catch (error) {
+    console.error('Unable to load saved Muhurats from localStorage.', error);
+    return [];
+  }
+};
+
 // --- Helper: Dynamic Date Generation ---
 
-const getAuspiciousDates = (categoryId: string, lang: Lang) => {
-  const now = new Date();
-  const labels = translations[lang].labels;
-  const seed = categoryId.length;
-  
-  return [1, 2, 3, 4].map((multiplier, i) => {
-    const d = new Date();
-    d.setDate(now.getDate() + (multiplier * 3) + (seed % 5));
-    
-    return {
-      id: `${categoryId}-${i}`,
-      date: d.toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      day: d.toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-US', { weekday: 'long' }),
-      timeRange: i % 2 === 0 ? '06:15 AM - 09:45 AM' : '11:30 AM - 02:20 PM',
-      label: labels[(i + seed) % labels.length]
+const getAuspiciousDates = (categoryId: string, lang: Lang, location: Location, now: Date) => {
+  const rules = CATEGORY_RULES[categoryId] ?? CATEGORY_RULES.festival;
+  const today = getDateParts(now, location.timeZone);
+  const panchang = new MhahPanchang();
+  const dates: Array<{
+    id: string;
+    date: string;
+    day: string;
+    timeRange: string;
+    label: string;
+  }> = [];
+
+  for (let offset = 1; offset <= 45 && dates.length < 4; offset += 1) {
+    const utcDate = new Date(Date.UTC(today.year, today.month - 1, today.day + offset));
+    const dateParts = {
+      year: utcDate.getUTCFullYear(),
+      month: utcDate.getUTCMonth() + 1,
+      day: utcDate.getUTCDate()
     };
-  });
+    const date = dateAtLocalNoon(dateParts, location.timeZone);
+    const day = getDayWindows(date, location.latitude, location.longitude, location.timeZone);
+    if (!day) continue;
+
+    let auspiciousWindow: {
+      start: Date;
+      end: Date;
+      tithiIndex: number;
+      pakshaIndex: number;
+      nakshatraIndex: number;
+    } | undefined;
+    for (const window of day.windows) {
+      const midpoint = new Date((window.start.getTime() + window.end.getTime()) / 2);
+      const details = panchang.calculate(midpoint);
+      const tithiIndex = details.Tithi.ino as number;
+      const tithiNumber = tithiIndex + 1;
+      const nakshatraIndex = details.Nakshatra.ino as number;
+      if (
+        ![4, 9, 14, 30].includes(tithiNumber) &&
+        rules.tithis.includes(tithiNumber) &&
+        rules.nakshatras.includes(nakshatraIndex)
+      ) {
+        auspiciousWindow = {
+          ...window,
+          tithiIndex,
+          pakshaIndex: details.Paksha.ino as number,
+          nakshatraIndex
+        };
+        break;
+      }
+    }
+    if (!auspiciousWindow) continue;
+
+    const tithiName = TITHI_NAMES[lang][auspiciousWindow.tithiIndex];
+    const paksha = auspiciousWindow.pakshaIndex === 0
+      ? (lang === 'hi' ? 'शुक्ल' : 'Shukla')
+      : (lang === 'hi' ? 'कृष्ण' : 'Krishna');
+    const nakshatraName = NAKSHATRA_NAMES[lang][auspiciousWindow.nakshatraIndex];
+    const label = `${paksha} ${tithiName} · ${nakshatraName}`;
+
+    dates.push({
+      id: `${categoryId}-${dateParts.year}-${dateParts.month}-${dateParts.day}`,
+      date: new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-US', {
+        timeZone: location.timeZone,
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric'
+      }).format(date),
+      day: WEEKDAY_NAMES[lang][new Date(Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day)).getUTCDay()],
+      timeRange: formatRange(auspiciousWindow.start, auspiciousWindow.end, location.timeZone, lang),
+      label
+    });
+  }
+
+  return dates;
+};
+
+const getAskCategory = (question: string): string => {
+  const normalizedQuestion = question.toLocaleLowerCase();
+  if (/\b(?:naam?|nama)\s*karan\b|नाम\s*करण|नामकरण|naming(?: ceremony)?/.test(normalizedQuestion)) return 'naming';
+  if (/\b(?:shaadi|vivah|wedding|marriage)\b|शादी|विवाह/.test(normalizedQuestion)) return 'marriage';
+  if (/\b(?:griha ?pravesh|house ?warming)\b|गृहप्रवेश|गृह प्रवेश/.test(normalizedQuestion)) return 'housewarming';
+  if (/\b(?:vehicle|car|bike|gaadi|gadi)\b|वाहन|गाड़ी/.test(normalizedQuestion)) return 'vehicle';
+  if (/\b(?:business|shop|office|startup)\b|व्यवसाय|दुकान|कारोबार/.test(normalizedQuestion)) return 'business';
+  return 'festival';
 };
 
 // --- Components ---
@@ -239,17 +502,59 @@ const App = () => {
   const [lang, setLang] = useState<Lang>('hi');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [savedMuhurats, setSavedMuhurats] = useState<SavedMuhurat[]>(loadSavedMuhurats);
+  const [location, setLocation] = useState<Location>(DEFAULT_LOCATION);
   
   // States for features
   const [question, setQuestion] = useState('');
   const [guidanceResponse, setGuidanceResponse] = useState<string | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
   const [selectedSign, setSelectedSign] = useState<number | null>(null);
 
   const t = useMemo(() => translations[lang], [lang]);
 
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (
+          !Number.isFinite(coords.latitude) ||
+          !Number.isFinite(coords.longitude) ||
+          Math.abs(coords.latitude) > 90 ||
+          Math.abs(coords.longitude) > 180
+        ) return;
+        setLocation({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_LOCATION.timeZone
+        });
+      },
+      () => undefined,
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('savedMuhurats', JSON.stringify(savedMuhurats));
+    } catch (error) {
+      console.error('Unable to persist saved Muhurats to localStorage.', error);
+    }
+  }, [savedMuhurats]);
+
   const todayStr = useMemo(() => {
-    return new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  }, [lang]);
+    return new Date().toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-US', {
+      timeZone: location.timeZone,
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  }, [lang, location.timeZone]);
+  const dailyPanchang = useMemo(() => getDailyPanchang(location, new Date()), [location, todayStr]);
+  const upcomingDates = useMemo(
+    () => selectedCategoryId ? getAuspiciousDates(selectedCategoryId, lang, location, new Date()) : [],
+    [selectedCategoryId, lang, location, todayStr]
+  );
 
   // Calculate day of year to rotate horoscopes
   const dayOfYear = useMemo(() => {
@@ -269,11 +574,72 @@ const App = () => {
     setLang(prev => prev === 'hi' ? 'en' : 'hi');
   };
 
-  const handleAskSubmit = () => {
+  const saveMuhurat = (muhurat: SavedMuhurat) => {
+    setSavedMuhurats(current => current.some(saved => saved.id === muhurat.id)
+      ? current
+      : [...current, muhurat]);
+    showToast(t.saveSuccess);
+  };
+
+  const handleAskSubmit = async () => {
     if (!question.trim()) return;
-    const responses = t.spiritualResponses;
-    const randomIndex = Math.floor(Math.random() * responses.length);
-    setGuidanceResponse(responses[randomIndex]);
+    const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+
+    setIsAsking(true);
+    setGuidanceResponse(null);
+    if (!apiKey) {
+      setGuidanceResponse(lang === 'hi'
+        ? 'Gemini मार्गदर्शन के लिए API key उपलब्ध नहीं है। कृपया .env.local में VITE_GEMINI_API_KEY सेट करें और dev server पुनः शुरू करें।'
+        : 'Gemini guidance is unavailable because the API key is missing. Set VITE_GEMINI_API_KEY in .env.local and restart the dev server.');
+      setIsAsking(false);
+      return;
+    }
+
+    try {
+      const requestTime = new Date();
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey });
+      const language = lang === 'hi' ? 'Hindi (हिंदी)' : 'English';
+      const categoryId = getAskCategory(question);
+      const upcomingMuhurats = getAuspiciousDates(categoryId, lang, location, requestTime);
+      const todayPanchang = dailyPanchang
+        ? [
+            `${t.tithi}: ${dailyPanchang.pakshaIndex === 0 ? (lang === 'hi' ? 'शुक्ल' : 'Shukla') : (lang === 'hi' ? 'कृष्ण' : 'Krishna')} ${TITHI_NAMES[lang][dailyPanchang.tithiIndex]}`,
+            `${t.nakshatra}: ${NAKSHATRA_NAMES[lang][dailyPanchang.nakshatraIndex]}`,
+            `${t.yoga}: ${YOGA_NAMES[lang][dailyPanchang.yogaIndex]}`,
+            `${t.karana}: ${KARANA_NAMES[lang][dailyPanchang.karanaIndex]}`,
+            `${t.sunrise}: ${formatTime(dailyPanchang.sunrise, location.timeZone, lang)}`,
+            `${t.sunset}: ${formatTime(dailyPanchang.sunset, location.timeZone, lang)}`,
+            `${t.rahuKaal}: ${formatRange(dailyPanchang.rahuStart, dailyPanchang.rahuEnd, location.timeZone, lang)}`,
+            `${t.abhijitMuhurat}: ${formatRange(dailyPanchang.abhijitStart, dailyPanchang.abhijitEnd, location.timeZone, lang)}`
+          ].join('\n')
+        : (lang === 'hi' ? 'आज का पंचांग उपलब्ध नहीं है।' : "Today's Panchang is unavailable.");
+      const upcomingDatesContext = upcomingMuhurats.length > 0
+        ? upcomingMuhurats.map((muhurat) =>
+            `${muhurat.date} (${muhurat.day}), ${muhurat.timeRange}: ${muhurat.label}`
+          ).join('\n')
+        : (lang === 'hi' ? 'आगामी शुभ तिथियां उपलब्ध नहीं हैं।' : 'No upcoming auspicious dates are available.');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `User question: ${question.trim()}\n\nToday's date: ${todayStr}\nLocation time zone: ${location.timeZone}\nToday's calculated Panchang:\n${todayPanchang}\n\nUpcoming ${t.categories[categoryId].title} Muhurat dates calculated by the app:\n${upcomingDatesContext}`,
+        config: {
+          systemInstruction: `You are a calm, knowledgeable Vedic Panchang guide. Reply strictly in ${language}, in 2–4 concise helpful sentences. Use the supplied Panchang and upcoming Muhurat dates as the factual source; when the question asks about a ceremony or auspicious day, name the most relevant supplied date(s), weekday, Tithi, and time. Never invent or alter dates, Tithis, or timings, and say when the supplied information is unavailable. Explain that final Muhurat selection can depend on family traditions and a qualified local priest. Be respectful and avoid predictions or guarantees. Do not provide medical or financial advice; for those topics, suggest consulting a qualified professional.`
+        }
+      });
+
+      const answer = response.text?.trim();
+      setGuidanceResponse(answer || (lang === 'hi'
+        ? 'Gemini से उत्तर प्राप्त नहीं हुआ। कृपया दोबारा प्रयास करें।'
+        : 'Gemini did not return an answer. Please try again.'));
+    } catch (error) {
+      console.error('Unable to get Gemini spiritual guidance.', error);
+      setGuidanceResponse(lang === 'hi'
+        ? 'Gemini से संपर्क नहीं हो पाया। कृपया अपना इंटरनेट कनेक्शन जांचें और फिर प्रयास करें।'
+        : 'Could not reach Gemini. Check your internet connection and try again.');
+    } finally {
+      setIsAsking(false);
+    }
   };
 
   const LanguageToggle = () => (
@@ -287,86 +653,82 @@ const App = () => {
   );
 
   const renderHome = () => (
-    <div className="p-6 space-y-6 pb-32">
-      <header className="text-center pt-8 mb-6 relative">
-        <h1 className="text-4xl font-serif font-black text-[#D4AF37] tracking-tighter drop-shadow-md">{t.title}</h1>
-        <p className="text-white font-medium italic text-xs mt-2 tracking-wide opacity-90">“{t.subtitle}”</p>
+    <div className="min-h-screen flex flex-col px-4 pb-28 pointer-events-none">
+      <header className="text-center pt-4 relative">
+        <h1 className="text-3xl font-serif font-black text-[#D4AF37] tracking-tighter drop-shadow-md">{t.title}</h1>
+        <p className="text-white font-medium italic text-xs mt-1 tracking-wide opacity-90">“{t.subtitle}”</p>
       </header>
 
-      <div className="grid grid-cols-1 gap-4">
-        {CATEGORIES_META.map((meta) => {
-          const cat = t.categories[meta.id];
-          return (
-            <motion.button
-              whileTap={{ scale: 0.98 }}
-              key={meta.id}
-              onClick={() => {
-                if (meta.id === 'ask') {
-                  setView('ask');
-                } else if (meta.id === 'horoscope') {
-                  setView('horoscope');
-                } else {
-                  setSelectedCategoryId(meta.id);
-                  setView('category');
-                }
-              }}
-              className="bg-[#FFFDF5] rounded-2xl p-5 flex items-center justify-between shadow-xl border border-red-900/10 group overflow-hidden relative"
-            >
-              <div className="absolute right-0 top-0 w-16 h-16 bg-[#D4AF37]/5 rounded-full -mr-8 -mt-8"></div>
-              <div className="flex items-center gap-4 relative z-10">
-                <div className="w-12 h-12 rounded-xl bg-[#450a0a] flex items-center justify-center text-[#D4AF37] shadow-inner">
-                  <meta.icon size={24} />
-                </div>
-                <span className="text-lg font-bold text-[#450a0a]">{cat.title}</span>
-              </div>
-              <ChevronRight className="text-[#D4AF37] relative z-10" />
-            </motion.button>
-          );
-        })}
+      <div className="h-[42vh] shrink-0 pointer-events-none" aria-hidden="true" />
 
+      <div className="mt-auto">
         <motion.button
           whileTap={{ scale: 0.98 }}
           onClick={() => setView('panchang')}
-          className="bg-gradient-to-br from-[#450a0a] to-[#7f1d1d] rounded-2xl p-6 flex items-center justify-between shadow-2xl text-white mt-4 border-2 border-[#D4AF37] group relative overflow-hidden"
+          className="w-full pointer-events-auto rounded-xl border border-[#D4AF37]/30 bg-[#1a0404]/35 backdrop-blur-md px-3 py-2 flex items-center justify-between text-white mb-2"
         >
-          <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/pinstriped-suit.png')] opacity-10"></div>
-          <div className="flex items-center gap-4 relative z-10">
-            <div className="w-12 h-12 rounded-full bg-[#D4AF37]/20 flex items-center justify-center text-[#D4AF37]">
-              <Calendar size={24} />
-            </div>
-            <div className="text-left">
-              <span className="text-lg font-bold block text-[#D4AF37]">{t.panchangTitle}</span>
-              <span className="text-[10px] text-white/70 font-bold uppercase tracking-[0.2em]">{t.todayDate}: {todayStr}</span>
-            </div>
-          </div>
-          <ArrowRight className="text-[#D4AF37] relative z-10" />
+          <span className="text-xs font-bold text-[#D4AF37]">{t.panchangTitle}</span>
+          <span className="text-[10px] text-white/70">{t.todayDate}: {todayStr}</span>
+          <ArrowRight size={16} className="text-[#D4AF37]" />
         </motion.button>
+
+        <div className="grid grid-cols-4 gap-2.5">
+          {CATEGORIES_META.map((meta) => {
+            const cat = t.categories[meta.id];
+            return (
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                key={meta.id}
+                onClick={() => {
+                  if (meta.id === 'ask') {
+                    setView('ask');
+                  } else if (meta.id === 'horoscope') {
+                    setView('horoscope');
+                  } else {
+                    setSelectedCategoryId(meta.id);
+                    setView('category');
+                  }
+                }}
+                whileHover={{ scale: 1.015, rotateX: 2, rotateY: -2, boxShadow: '0 12px 40px rgba(212,175,55,0.22)' }}
+                style={{ transformStyle: 'preserve-3d', perspective: 800 }}
+                className="pointer-events-auto rounded-2xl bg-[#1a0404]/40 backdrop-blur-md border border-[#D4AF37]/30 p-2.5 flex flex-col items-center text-center gap-1.5 text-white group overflow-hidden relative"
+              >
+                <div className="w-8 h-8 rounded-xl bg-[#450a0a]/70 flex items-center justify-center text-[#D4AF37]">
+                  <meta.icon size={20} />
+                </div>
+                <span className="text-[11px] font-bold leading-tight">{cat.title}</span>
+              </motion.button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 
   const renderAsk = () => (
-    <div className="p-6 space-y-6 pb-32">
+    <div className="pointer-events-none p-6 space-y-6 pb-32 pt-[22vh]">
       <header className="flex items-center gap-4 pt-8">
-        <button onClick={() => { setView('home'); setGuidanceResponse(null); setQuestion(''); }} className="text-[#D4AF37]">
+        <button onClick={() => { setView('home'); setGuidanceResponse(null); setQuestion(''); }} className="pointer-events-auto text-[#D4AF37]">
           <ChevronLeft size={32} />
         </button>
         <h2 className="text-3xl font-serif font-black text-[#D4AF37]">{t.askTitle}</h2>
       </header>
 
-      <div className="bg-[#FFFDF5] rounded-3xl p-6 shadow-2xl border border-white space-y-6">
+      <div className="cosmic-glass rounded-3xl bg-[#1a0404]/45 backdrop-blur-md p-6 shadow-2xl border border-white/30 space-y-6">
         <div className="space-y-4">
           <textarea
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder={t.askPlaceholder}
-            className="w-full h-40 bg-[#450a0a]/5 border border-[#450a0a]/10 rounded-2xl p-4 text-[#450a0a] font-bold placeholder:text-[#450a0a]/30 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/50 resize-none transition-all"
+            className="pointer-events-auto w-full h-40 bg-black/25 border border-[#D4AF37]/20 rounded-2xl p-4 text-white font-bold placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/50 resize-none transition-all"
           />
           <button 
             onClick={handleAskSubmit}
-            className="w-full py-4 bg-[#450a0a] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-3 text-lg shadow-xl active:scale-95 transition-all uppercase tracking-widest"
+            disabled={isAsking}
+            aria-busy={isAsking}
+            className="pointer-events-auto w-full py-4 bg-[#450a0a] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-3 text-lg shadow-xl active:scale-95 transition-all uppercase tracking-widest disabled:cursor-wait disabled:opacity-70"
           >
-            <SendHorizontal size={20} />
+            {isAsking ? <LoaderCircle size={20} className="animate-spin" /> : <SendHorizontal size={20} />}
             {t.getGuidance}
           </button>
         </div>
@@ -381,7 +743,7 @@ const App = () => {
               <div className="absolute top-0 right-0 p-4 opacity-10">
                 <Sparkles size={40} />
               </div>
-              <p className="text-xl font-serif italic font-bold">“{guidanceResponse}”</p>
+              <p className="text-xl font-serif italic font-bold">“{guidanceResponse.replace(/\*\*/g, '')}”</p>
             </motion.div>
           )}
         </AnimatePresence>
@@ -402,9 +764,9 @@ const App = () => {
     };
 
     return (
-      <div className="p-6 space-y-6 pb-32">
+      <div className="pointer-events-none p-6 space-y-6 pb-32 pt-[22vh]">
         <header className="flex items-center gap-4 pt-8">
-          <button onClick={() => { setView('home'); setSelectedSign(null); }} className="text-[#D4AF37]">
+            <button onClick={() => { setView('home'); setSelectedSign(null); }} className="pointer-events-auto text-[#D4AF37]">
             <ChevronLeft size={32} />
           </button>
           <h2 className="text-3xl font-serif font-black text-[#D4AF37]">{t.horoscopeTitle}</h2>
@@ -414,9 +776,11 @@ const App = () => {
           {t.zodiacSigns.map((sign, index) => (
             <motion.button
               whileTap={{ scale: 0.95 }}
+              whileHover={{ scale: 1.04, rotateX: 4, rotateY: 4, boxShadow: '0 12px 30px rgba(212,175,55,0.2)' }}
+              style={{ transformStyle: 'preserve-3d', perspective: 800 }}
               key={sign}
               onClick={() => setSelectedSign(index)}
-              className={`aspect-square bg-[#FFFDF5] rounded-2xl flex flex-col items-center justify-center p-2 shadow-md border transition-all ${selectedSign === index ? 'border-[#D4AF37] bg-amber-50 shadow-inner' : 'border-[#450a0a]/5'}`}
+              className={`cosmic-glass pointer-events-auto rounded-2xl bg-[#1a0404]/45 backdrop-blur-md aspect-square flex flex-col items-center justify-center p-2 shadow-md border transition-all ${selectedSign === index ? 'border-[#D4AF37] bg-amber-50 shadow-inner' : 'border-[#D4AF37]/20'}`}
             >
               <div className={`w-10 h-10 rounded-full flex items-center justify-center mb-2 transition-colors ${selectedSign === index ? 'bg-[#450a0a] text-[#D4AF37]' : 'bg-[#450a0a]/5 text-[#450a0a]'}`}>
                 <Sparkles size={18} />
@@ -433,7 +797,7 @@ const App = () => {
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-[#FFFDF5] rounded-3xl p-6 shadow-2xl border-l-8 border-l-[#450a0a] border border-[#450a0a]/10"
+              className="cosmic-glass rounded-3xl bg-[#1a0404]/45 backdrop-blur-md p-6 shadow-2xl border-l-8 border-l-[#D4AF37] border border-[#D4AF37]/20"
             >
               <div className="flex items-center justify-between mb-4">
                 <h4 className="text-2xl font-serif font-black text-[#450a0a]">{t.zodiacSigns[selectedSign]}</h4>
@@ -455,14 +819,14 @@ const App = () => {
     if (!selectedCategoryId) return null;
     const cat = t.categories[selectedCategoryId];
     const meta = CATEGORIES_META.find(m => m.id === selectedCategoryId)!;
-    const dates = getAuspiciousDates(selectedCategoryId, lang);
+    const dates = upcomingDates;
 
     return (
-      <div className="pb-32 bg-[#450a0a]">
-        <div className="bg-gradient-to-b from-[#450a0a] to-[#7f1d1d] p-8 pb-16 pt-12 relative overflow-hidden">
+      <div className="pointer-events-none pb-32 pt-[22vh]">
+        <div className="cosmic-glass bg-[#1a0404]/45 backdrop-blur-md border-b border-[#D4AF37]/20 p-8 pb-16 pt-12 relative overflow-hidden">
           <button 
             onClick={() => setView('home')} 
-            className="absolute top-8 left-4 p-2 text-[#D4AF37] hover:bg-white/10 rounded-full transition-all z-20"
+            className="pointer-events-auto absolute top-8 left-4 p-2 text-[#D4AF37] hover:bg-white/10 rounded-full transition-all z-20"
           >
             <ChevronLeft size={28} />
           </button>
@@ -482,7 +846,7 @@ const App = () => {
           </div>
         </div>
 
-        <div className="p-6 -mt-10 bg-[#FFFDF5] rounded-t-[40px] shadow-2xl space-y-6 min-h-[60vh]">
+        <div className="cosmic-glass bg-[#1a0404]/45 backdrop-blur-md p-6 -mt-10 rounded-t-[40px] shadow-2xl space-y-6 min-h-[60vh]">
           <div className="flex items-center justify-between px-2">
             <h3 className="text-xs font-black text-[#450a0a]/40 uppercase tracking-widest">{t.upcomingMuhurats}</h3>
             <div className="h-px flex-1 bg-[#D4AF37]/20 ml-4"></div>
@@ -494,7 +858,7 @@ const App = () => {
                 initial={{ opacity: 0, x: -10 }}
                 animate={{ opacity: 1, x: 0 }}
                 key={d.id}
-                className="bg-white rounded-2xl p-5 border-l-4 border-l-[#450a0a] shadow-md border border-[#450a0a]/5"
+                className="cosmic-glass bg-[#1a0404]/45 backdrop-blur-md rounded-2xl p-5 border-l-4 border-l-[#D4AF37] shadow-md border border-[#D4AF37]/20"
               >
                 <div className="flex justify-between items-start mb-3">
                   <div>
@@ -512,8 +876,8 @@ const App = () => {
                 </div>
 
                 <button 
-                  onClick={() => showToast(t.saveSuccess)}
-                  className="w-full py-3.5 bg-[#450a0a] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-2 text-sm shadow-xl shadow-red-900/20 active:scale-95 transition-all uppercase tracking-widest"
+                  onClick={() => saveMuhurat({ ...d, categoryId: selectedCategoryId })}
+                  className="pointer-events-auto w-full py-3.5 bg-[#450a0a] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-2 text-sm shadow-xl shadow-red-900/20 active:scale-95 transition-all uppercase tracking-widest"
                 >
                   <Bookmark size={16} />
                   {t.saveButton}
@@ -527,7 +891,7 @@ const App = () => {
   };
 
   const renderPanchang = () => (
-    <div className="p-6 space-y-6 pb-32">
+    <div className="pointer-events-none p-6 space-y-6 pb-32 pt-[22vh]">
       <header className="text-center pt-8 mb-6">
         <h2 className="text-4xl font-serif font-black text-[#D4AF37] tracking-tight">{t.panchangTitle}</h2>
         <div className="inline-block mt-3 px-6 py-1 bg-[#D4AF37]/10 rounded-full border border-[#D4AF37]/20">
@@ -535,17 +899,22 @@ const App = () => {
         </div>
       </header>
 
-      <div className="bg-[#FFFDF5] rounded-3xl p-6 shadow-2xl border border-white space-y-6 relative overflow-hidden">
+      <div className="cosmic-glass rounded-3xl bg-[#1a0404]/45 backdrop-blur-md p-6 shadow-2xl border border-white/30 space-y-6 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-32 h-32 bg-[#450a0a]/5 rounded-full -mr-16 -mt-16"></div>
         
         <div className="grid grid-cols-2 gap-4 relative z-10">
           {[
-            { label: t.tithi, value: lang === 'hi' ? 'शुक्ल एकादशी' : 'Shukla Ekadashi' },
-            { label: t.nakshatra, value: lang === 'hi' ? 'मघा' : 'Magha' },
-            { label: t.yoga, value: lang === 'hi' ? 'सुकर्मा' : 'Sukarma' },
-            { label: t.karana, value: lang === 'hi' ? 'वणिज' : 'Vanija' }
+            {
+              label: t.tithi,
+              value: dailyPanchang
+                ? `${dailyPanchang.pakshaIndex === 0 ? (lang === 'hi' ? 'शुक्ल' : 'Shukla') : (lang === 'hi' ? 'कृष्ण' : 'Krishna')} ${TITHI_NAMES[lang][dailyPanchang.tithiIndex]}`
+                : '—'
+            },
+            { label: t.nakshatra, value: dailyPanchang ? NAKSHATRA_NAMES[lang][dailyPanchang.nakshatraIndex] : '—' },
+            { label: t.yoga, value: dailyPanchang ? YOGA_NAMES[lang][dailyPanchang.yogaIndex] : '—' },
+            { label: t.karana, value: dailyPanchang ? KARANA_NAMES[lang][dailyPanchang.karanaIndex] : '—' }
           ].map((item) => (
-            <div key={item.label} className="p-4 bg-[#450a0a]/5 rounded-2xl border border-[#450a0a]/10 flex flex-col items-center text-center">
+            <div key={item.label} className="p-4 bg-white/5 rounded-2xl border border-[#D4AF37]/15 flex flex-col items-center text-center">
               <span className="text-[10px] uppercase font-black text-[#450a0a]/40 mb-1">{item.label}</span>
               <span className="text-lg font-black text-[#450a0a]">{item.value}</span>
             </div>
@@ -553,36 +922,36 @@ const App = () => {
         </div>
 
         <div className="flex gap-4">
-          <div className="flex-1 bg-amber-50 p-4 rounded-2xl flex items-center gap-3 border border-amber-100 shadow-sm">
-            <div className="bg-amber-100 p-2 rounded-lg text-amber-600"><Sun size={20}/></div>
+          <div className="flex-1 bg-amber-950/35 p-4 rounded-2xl flex items-center gap-3 border border-amber-200/15 shadow-sm">
+            <div className="bg-amber-300/10 p-2 rounded-lg text-amber-300"><Sun size={20}/></div>
             <div>
-              <p className="text-[10px] font-black text-amber-900/40 uppercase">{t.sunrise}</p>
-              <p className="text-sm font-black text-amber-900">06:24 AM</p>
+              <p className="text-[10px] font-black text-amber-100/60 uppercase">{t.sunrise}</p>
+              <p className="text-sm font-black text-amber-100">{dailyPanchang ? formatTime(dailyPanchang.sunrise, location.timeZone, lang) : '—'}</p>
             </div>
           </div>
-          <div className="flex-1 bg-indigo-50 p-4 rounded-2xl flex items-center gap-3 border border-indigo-100 shadow-sm">
-            <div className="bg-indigo-100 p-2 rounded-lg text-indigo-600"><Moon size={20}/></div>
+          <div className="flex-1 bg-indigo-950/35 p-4 rounded-2xl flex items-center gap-3 border border-indigo-200/15 shadow-sm">
+            <div className="bg-indigo-300/10 p-2 rounded-lg text-indigo-300"><Moon size={20}/></div>
             <div>
-              <p className="text-[10px] font-black text-indigo-900/40 uppercase">{t.sunset}</p>
-              <p className="text-sm font-black text-indigo-900">06:08 PM</p>
+              <p className="text-[10px] font-black text-indigo-100/60 uppercase">{t.sunset}</p>
+              <p className="text-sm font-black text-indigo-100">{dailyPanchang ? formatTime(dailyPanchang.sunset, location.timeZone, lang) : '—'}</p>
             </div>
           </div>
         </div>
 
         <div className="space-y-3 pt-2">
-          <div className="flex items-center justify-between p-5 bg-red-100/40 rounded-2xl border border-red-200">
+          <div className="flex items-center justify-between p-5 bg-red-950/30 rounded-2xl border border-red-200/15">
             <div className="flex items-center gap-3">
-              <div className="bg-red-200 p-2 rounded-lg text-red-900"><Clock size={18}/></div>
-              <span className="font-black text-red-900 text-sm">{t.rahuKaal}</span>
+              <div className="bg-red-300/10 p-2 rounded-lg text-red-200"><Clock size={18}/></div>
+              <span className="font-black text-red-100 text-sm">{t.rahuKaal}</span>
             </div>
-            <span className="font-mono font-black text-red-900">09:12 AM - 10:48 AM</span>
+            <span className="font-mono font-black text-red-100">{dailyPanchang ? formatRange(dailyPanchang.rahuStart, dailyPanchang.rahuEnd, location.timeZone, lang) : '—'}</span>
           </div>
-          <div className="flex items-center justify-between p-5 bg-emerald-100/40 rounded-2xl border border-emerald-200">
+          <div className="flex items-center justify-between p-5 bg-emerald-950/30 rounded-2xl border border-emerald-200/15">
             <div className="flex items-center gap-3">
-              <div className="bg-emerald-200 p-2 rounded-lg text-emerald-900"><Star size={18}/></div>
-              <span className="font-black text-emerald-900 text-sm">{t.abhijitMuhurat}</span>
+              <div className="bg-emerald-300/10 p-2 rounded-lg text-emerald-200"><Star size={18}/></div>
+              <span className="font-black text-emerald-100 text-sm">{t.abhijitMuhurat}</span>
             </div>
-            <span className="font-mono font-black text-emerald-800">11:42 AM - 12:38 PM</span>
+            <span className="font-mono font-black text-emerald-100">{dailyPanchang ? formatRange(dailyPanchang.abhijitStart, dailyPanchang.abhijitEnd, location.timeZone, lang) : '—'}</span>
           </div>
         </div>
       </div>
@@ -590,28 +959,61 @@ const App = () => {
   );
 
   const renderSaved = () => (
-    <div className="p-6 flex flex-col items-center justify-center min-h-[70vh] text-center space-y-6">
-      <div className="w-24 h-24 bg-white/10 rounded-full flex items-center justify-center text-[#D4AF37] opacity-50 relative">
-        <Bookmark size={56} />
-        <div className="absolute inset-0 animate-ping rounded-full bg-[#D4AF37]/5"></div>
+    <div className="pointer-events-none p-6 min-h-[70vh] pb-32 pt-[22vh]">
+      <div className="flex flex-col items-center text-center space-y-6">
+        <div className="w-24 h-24 bg-white/10 rounded-full flex items-center justify-center text-[#D4AF37] opacity-50 relative">
+          <Bookmark size={56} />
+          <div className="absolute inset-0 animate-ping rounded-full bg-[#D4AF37]/5"></div>
+        </div>
+        <div className="space-y-2">
+          <h2 className="text-3xl font-serif font-black text-[#D4AF37]">{t.savedTitle}</h2>
+          {savedMuhurats.length === 0 && (
+            <>
+              <p className="text-white/60 max-w-[240px] leading-relaxed font-medium mx-auto">{t.noSaved}</p>
+              <p className="text-white/60 max-w-[240px] leading-relaxed font-medium mx-auto">{t.noSavedSub}</p>
+            </>
+          )}
+        </div>
       </div>
-      <div className="space-y-2">
-        <h2 className="text-3xl font-serif font-black text-[#D4AF37]">{t.savedTitle}</h2>
-        <p className="text-white/60 max-w-[240px] leading-relaxed font-medium mx-auto">{t.noSavedSub}</p>
-      </div>
+      {savedMuhurats.length > 0 && (
+        <div className="mt-8 space-y-4">
+          {savedMuhurats.map((muhurat) => (
+            <div key={muhurat.id} className="cosmic-glass rounded-2xl bg-[#1a0404]/45 backdrop-blur-md p-5 shadow-md border border-[#D4AF37]/30 text-left">
+              <div className="flex justify-between items-start gap-4">
+                <div>
+                  <h3 className="text-lg font-black text-[#450a0a]">{t.categories[muhurat.categoryId]?.title ?? muhurat.categoryId}</h3>
+                  <p className="font-bold text-[#450a0a]">{muhurat.date}</p>
+                  <p className="text-sm font-bold text-[#D4AF37]">{muhurat.day}</p>
+                </div>
+                <button
+                  onClick={() => setSavedMuhurats(current => current.filter(saved => saved.id !== muhurat.id))}
+                  className="pointer-events-auto p-2 text-[#450a0a] hover:text-red-700 transition-colors"
+                  aria-label={t.deleteSaved}
+                >
+                  <Trash2 size={20} />
+                </button>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-3 text-sm text-[#450a0a]/70 font-bold">
+                <span>{muhurat.timeRange}</span>
+                <span className="text-right">{muhurat.label}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 
   const renderAbout = () => (
     <div className="p-6 space-y-8 pb-32">
       <header className="text-center pt-8">
-        <div className="w-24 h-24 bg-[#FFFDF5] rounded-[32px] mx-auto flex items-center justify-center text-[#450a0a] shadow-2xl border-4 border-[#D4AF37] mb-6 transform -rotate-3">
+        <div className="cosmic-glass w-24 h-24 rounded-[32px] mx-auto flex items-center justify-center text-[#D4AF37] shadow-2xl border-4 border-[#D4AF37] mb-6 transform -rotate-3">
           <span className="text-4xl font-serif font-black">M</span>
         </div>
         <h2 className="text-3xl font-serif font-black text-[#D4AF37] tracking-tight">{t.aboutTitle}</h2>
       </header>
 
-      <div className="bg-[#FFFDF5] rounded-[40px] p-10 shadow-2xl border border-white text-center space-y-8 relative overflow-hidden">
+      <div className="cosmic-glass rounded-[40px] p-10 shadow-2xl border border-white text-center space-y-8 relative overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-2 bg-[#D4AF37]"></div>
         <p className="text-[#450a0a] leading-relaxed font-bold text-lg">
           {t.aboutText}
@@ -637,17 +1039,18 @@ const App = () => {
   );
 
   return (
-    <div className="min-h-screen max-w-md mx-auto relative bg-[#450a0a] text-white selection:bg-[#D4AF37]/30">
+    <div className="min-h-screen max-w-md mx-auto relative text-white selection:bg-[#D4AF37]/30">
       <LanguageToggle />
       
-      {/* Dynamic Maroon Background with Gradients */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-full bg-[radial-gradient(circle_at_top,_#7f1d1d_0%,_#450a0a_70%)] opacity-80"></div>
-        <div className="absolute top-[-20%] right-[-20%] w-[80%] h-[50%] bg-[#D4AF37]/5 rounded-full blur-[100px]"></div>
-        <div className="absolute bottom-[-10%] left-[-10%] w-[60%] h-[40%] bg-[#D4AF37]/5 rounded-full blur-[80px]"></div>
-      </div>
+      <React.Suspense fallback={<div className="fixed inset-0 z-0 pointer-events-none bg-[#100307]" />}>
+        <CosmicBackground
+          view={view}
+          tithiIndex={dailyPanchang?.tithiIndex ?? 0}
+          pakshaIndex={dailyPanchang?.pakshaIndex ?? 0}
+        />
+      </React.Suspense>
 
-      <main className="relative z-10 min-h-screen">
+      <main className="relative z-10 min-h-screen pointer-events-none">
         <AnimatePresence mode="wait">
           <motion.div
             key={`${lang}-${view === 'category' ? `category-${selectedCategoryId}` : view}`}
@@ -669,7 +1072,7 @@ const App = () => {
 
       {/* Modern Navigation Dock */}
       <nav className="fixed bottom-0 left-0 right-0 z-50 px-6 pb-8 pointer-events-none">
-        <div className="max-w-md mx-auto bg-[#FFFDF5]/95 backdrop-blur-xl rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 py-4 flex justify-around items-center px-4 pointer-events-auto">
+        <div className="cosmic-glass max-w-md mx-auto rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 py-4 flex justify-around items-center px-4 pointer-events-auto">
           {[
             { id: 'home', icon: Home, label: t.homeNav },
             { id: 'panchang', icon: Calendar, label: t.panchangNav },
@@ -687,11 +1090,11 @@ const App = () => {
               }}
               className={`flex flex-col items-center gap-1.5 transition-all relative ${
                 view === item.id || (['category', 'ask', 'horoscope'].includes(view) && item.id === 'home') 
-                  ? 'text-[#450a0a] scale-110' 
-                  : 'text-[#450a0a]/30 hover:text-[#450a0a]/50'
+                  ? 'text-[#D4AF37] scale-110'
+                  : 'text-white/35 hover:text-white/70'
               }`}
             >
-              <item.icon size={22} className={(view === item.id || (['category', 'ask', 'horoscope'].includes(view) && item.id === 'home')) ? 'fill-[#D4AF37]/20 stroke-[#450a0a]' : ''} />
+              <item.icon size={22} className={(view === item.id || (['category', 'ask', 'horoscope'].includes(view) && item.id === 'home')) ? 'fill-[#D4AF37]/20 stroke-[#D4AF37]' : ''} />
               <span className={`text-[9px] font-black uppercase tracking-widest ${view === item.id || (['category', 'ask', 'horoscope'].includes(view) && item.id === 'home') ? 'opacity-100' : 'opacity-0 h-0 overflow-hidden'}`}>
                 {item.label}
               </span>
@@ -710,7 +1113,7 @@ const App = () => {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 30 }}
-            className="fixed bottom-32 left-1/2 -translate-x-1/2 z-[100] bg-[#FFFDF5] text-[#450a0a] px-8 py-4 rounded-3xl shadow-2xl border-2 border-[#D4AF37] font-black text-sm whitespace-nowrap flex items-center gap-3"
+            className="cosmic-glass fixed bottom-32 left-1/2 -translate-x-1/2 z-[100] text-[#D4AF37] px-8 py-4 rounded-3xl shadow-2xl border-2 border-[#D4AF37] font-black text-sm whitespace-nowrap flex items-center gap-3 pointer-events-auto"
           >
             <div className="bg-[#D4AF37] p-1.5 rounded-full text-white"><Star size={14} /></div>
             {toast}
@@ -725,7 +1128,23 @@ const App = () => {
           font-family: 'Plus Jakarta Sans', sans-serif;
           -webkit-tap-highlight-color: transparent;
           color: white;
-          background-color: #450a0a;
+          background-color: #100307;
+        }
+
+        .cosmic-glass {
+          background: rgba(26, 4, 4, 0.45) !important;
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          border-color: rgba(212, 175, 55, 0.3) !important;
+          box-shadow: 0 8px 32px rgba(212, 175, 55, 0.15);
+        }
+
+        .cosmic-glass [class*="text-[#450a0a]"] {
+          color: rgba(255, 244, 221, 0.88) !important;
+        }
+
+        .cosmic-glass [class*="text-gray-500"] {
+          color: rgba(235, 230, 224, 0.78) !important;
         }
 
         .font-serif {
