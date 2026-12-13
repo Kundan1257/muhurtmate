@@ -30,7 +30,7 @@ import { MhahPanchang } from 'mhah-panchang';
 
 // --- Types & Constants ---
 
-type View = 'home' | 'panchang' | 'saved' | 'about' | 'category' | 'ask' | 'horoscope';
+type View = 'home' | 'panchang' | 'saved' | 'about' | 'privacy' | 'category' | 'ask' | 'horoscope';
 type Lang = 'hi' | 'en';
 
 const CosmicBackground = React.lazy(() => import('./CosmicBackground'));
@@ -636,6 +636,20 @@ const App = () => {
   }, []);
 
   useEffect(() => {
+    const syncPrivacyHash = () => {
+      if (window.location.hash === '#privacy') {
+        setView('privacy');
+      } else {
+        setView(current => current === 'privacy' ? 'about' : current);
+      }
+    };
+
+    syncPrivacyHash();
+    window.addEventListener('hashchange', syncPrivacyHash);
+    return () => window.removeEventListener('hashchange', syncPrivacyHash);
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem('savedMuhurats', JSON.stringify(savedMuhurats));
     } catch (error) {
@@ -721,23 +735,10 @@ const App = () => {
 
   const handleAskSubmit = async () => {
     if (!question.trim()) return;
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
-
     setIsAsking(true);
     setGuidanceResponse(null);
-    if (!apiKey) {
-      setGuidanceResponse(lang === 'hi'
-        ? 'Gemini मार्गदर्शन के लिए API key उपलब्ध नहीं है। कृपया .env.local में VITE_GEMINI_API_KEY सेट करें और dev server पुनः शुरू करें।'
-        : 'Gemini guidance is unavailable because the API key is missing. Set VITE_GEMINI_API_KEY in .env.local and restart the dev server.');
-      setIsAsking(false);
-      return;
-    }
-
     try {
       const requestTime = new Date();
-      const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({ apiKey });
-      const language = lang === 'hi' ? 'Hindi (हिंदी)' : 'English';
       const categoryId = getAskCategory(question);
       const upcomingMuhurats = getAuspiciousDates(categoryId, lang, location, requestTime);
       const todayPanchang = dailyPanchang
@@ -757,19 +758,47 @@ const App = () => {
             `${muhurat.date} (${muhurat.day}), ${muhurat.timeRange}: ${muhurat.label}`
           ).join('\n')
         : (lang === 'hi' ? 'आगामी शुभ तिथियां उपलब्ध नहीं हैं।' : 'No upcoming auspicious dates are available.');
+      const panchangContext = `Today's date: ${todayStr}\nLocation time zone: ${location.timeZone}\nToday's calculated Panchang:\n${todayPanchang}\n\nUpcoming ${t.categories[categoryId].title} Muhurat dates calculated by the app:\n${upcomingDatesContext}`;
+      const localApiKey = window.location.hostname === 'localhost'
+        ? import.meta.env.VITE_GEMINI_API_KEY
+        : undefined;
+      let answer: string | undefined;
+      let apiError: Error | undefined;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: `User question: ${question.trim()}\n\nToday's date: ${todayStr}\nLocation time zone: ${location.timeZone}\nToday's calculated Panchang:\n${todayPanchang}\n\nUpcoming ${t.categories[categoryId].title} Muhurat dates calculated by the app:\n${upcomingDatesContext}`,
-        config: {
-          systemInstruction: `You are a calm, knowledgeable Vedic Panchang guide. Reply strictly in ${language}, in 2–4 concise helpful sentences. Use the supplied Panchang and upcoming Muhurat dates as the factual source; when the question asks about a ceremony or auspicious day, name the most relevant supplied date(s), weekday, Tithi, and time. Never invent or alter dates, Tithis, or timings, and say when the supplied information is unavailable. Explain that final Muhurat selection can depend on family traditions and a qualified local priest. Be respectful and avoid predictions or guarantees. Do not provide medical or financial advice; for those topics, suggest consulting a qualified professional.`
+      try {
+        const response = await fetch('/api/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: question.trim(), panchangContext, lang })
+        });
+        if (response.ok) {
+          const result: { answer?: unknown } = await response.json();
+          if (typeof result.answer === 'string') answer = result.answer.trim();
+          if (!answer) apiError = new Error('The guidance service returned an empty answer.');
+        } else {
+          apiError = new Error(`The guidance service returned HTTP ${response.status}.`);
         }
-      });
+      } catch (error) {
+        if (!localApiKey) throw error;
+        apiError = error instanceof Error ? error : new Error('The guidance request failed.');
+      }
 
-      const answer = response.text?.trim();
-      setGuidanceResponse(answer || (lang === 'hi'
-        ? 'Gemini से उत्तर प्राप्त नहीं हुआ। कृपया दोबारा प्रयास करें।'
-        : 'Gemini did not return an answer. Please try again.'));
+      if (!answer && localApiKey) {
+        const { GoogleGenAI } = await import('@google/genai');
+        const ai = new GoogleGenAI({ apiKey: localApiKey });
+        const language = lang === 'hi' ? 'Hindi (हिंदी)' : 'English';
+        const response = await ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: `User question: ${question.trim()}\n\n${panchangContext}`,
+          config: {
+            systemInstruction: `You are a calm, knowledgeable Vedic spiritual guide. Reply strictly in ${language}, in 2–4 concise helpful sentences using plain text with no ** markdown symbols. Use the supplied Panchang and upcoming Muhurat dates as the factual source; when the question asks about a ceremony or auspicious day, name the most relevant supplied date(s), weekday, Tithi, and time. Never invent or alter dates, Tithis, or timings, and say when the supplied information is unavailable. Explain that final Muhurat selection can depend on family traditions and a qualified local priest. Be respectful and avoid predictions or guarantees. Do not provide medical or financial advice; for those topics, suggest consulting a qualified professional.`
+          }
+        });
+        answer = response.text?.trim();
+      }
+
+      if (!answer) throw apiError ?? new Error('Gemini did not return an answer.');
+      setGuidanceResponse(answer);
     } catch (error) {
       console.error('Unable to get Gemini spiritual guidance.', error);
       setGuidanceResponse(lang === 'hi'
@@ -1219,10 +1248,75 @@ const App = () => {
         <p className="text-[#450a0a] text-[10px] font-black uppercase tracking-[0.3em] bg-[#450a0a]/5 py-2 rounded-full border border-[#450a0a]/5">
           {t.guidanceText}
         </p>
+        <button
+          onClick={() => { window.location.hash = 'privacy'; setView('privacy'); }}
+          className="pointer-events-auto text-sm font-black text-[#450a0a] underline underline-offset-4"
+        >
+          {lang === 'hi' ? 'गोपनीयता नीति' : 'Privacy Policy'}
+        </button>
       </div>
 
       <div className="text-center py-4">
         <p className="text-[10px] text-[#D4AF37] font-black uppercase tracking-[0.4em]">{t.credits}</p>
+      </div>
+    </div>
+  );
+
+  const renderPrivacy = () => (
+    <div className="p-6 space-y-6 pb-32">
+      <header className="flex items-center gap-4 pt-8">
+        <button
+          onClick={() => {
+            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+            setView('about');
+          }}
+          aria-label={lang === 'hi' ? 'वापस' : 'Back'}
+          className="pointer-events-auto text-[#D4AF37]"
+        >
+          <ChevronLeft size={32} />
+        </button>
+        <h2 className="text-2xl font-serif font-black text-[#D4AF37]">
+          {lang === 'hi' ? 'गोपनीयता नीति' : 'Privacy Policy'}
+        </h2>
+      </header>
+
+      <div className="cosmic-glass rounded-3xl p-6 space-y-6 text-[#450a0a]">
+        <p className="text-sm font-bold">
+          {lang === 'hi'
+            ? 'MuhurtMate आपकी जानकारी को केवल ऐप की सुविधाएं देने के लिए उपयोग करता है।'
+            : 'MuhurtMate uses information only to provide the app features described below.'}
+        </p>
+        <section>
+          <h3 className="font-black">{lang === 'hi' ? 'स्थान डेटा' : 'Location Data'}</h3>
+          <p className="mt-1 text-sm leading-relaxed">
+            {lang === 'hi'
+              ? 'आपके स्थान का उपयोग केवल आपके स्थानीय सूर्योदय, सूर्यास्त और पंचांग समय की सटीक गणना के लिए, उसी समय आपके डिवाइस पर किया जाता है। इसे बाहरी सर्वर पर संग्रहीत या किसी तीसरे पक्ष के साथ साझा नहीं किया जाता।'
+              : 'Your location is used only on-device in real time to calculate accurate local sunrise, sunset, and Panchang timings. It is never stored on external servers or shared with third parties.'}
+          </p>
+        </section>
+        <section>
+          <h3 className="font-black">{lang === 'hi' ? 'स्थानीय संग्रहण' : 'Local Storage'}</h3>
+          <p className="mt-1 text-sm leading-relaxed">
+            {lang === 'hi'
+              ? 'डिवाइस का स्थानीय संग्रहण केवल आपके सहेजे गए मुहूर्त बुकमार्क रखने के लिए उपयोग होता है।'
+              : "On-device local storage is used only to save your bookmarked Muhurats."}
+          </p>
+        </section>
+        <section>
+          <h3 className="font-black">{lang === 'hi' ? 'AI मार्गदर्शन' : 'AI Guidance'}</h3>
+          <p className="mt-1 text-sm leading-relaxed">
+            {lang === 'hi'
+              ? '“प्रश्न पूछें” में आपके प्रश्न Gemini AI को सुरक्षित रूप से भेजे जाते हैं, ताकि केवल आध्यात्मिक मार्गदर्शन तैयार किया जा सके। ये प्रश्न किसी व्यक्तिगत खाते से नहीं जोड़े जाते।'
+              : 'Questions submitted through “Ask a Question” are securely processed via Gemini AI solely to generate spiritual guidance. They are not tied to personal accounts.'}
+          </p>
+        </section>
+        <section>
+          <h3 className="font-black">{lang === 'hi' ? 'संपर्क' : 'Contact'}</h3>
+          <p className="mt-1 text-sm leading-relaxed">
+            {lang === 'hi' ? 'गोपनीयता से जुड़े प्रश्नों के लिए संपर्क करें: ' : 'For privacy questions, contact: '}
+            <a className="pointer-events-auto underline" href="mailto:support@muhurtmate.app">support@muhurtmate.app</a>
+          </p>
+        </section>
       </div>
     </div>
   );
@@ -1255,6 +1349,7 @@ const App = () => {
             {view === 'horoscope' && renderHoroscope()}
             {view === 'saved' && renderSaved()}
             {view === 'about' && renderAbout()}
+            {view === 'privacy' && renderPrivacy()}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -1271,6 +1366,9 @@ const App = () => {
             <button
               key={item.id}
               onClick={() => {
+                if (window.location.hash === '#privacy') {
+                  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+                }
                 setView(item.id as View);
                 setSelectedCategoryId(null);
                 setGuidanceResponse(null);

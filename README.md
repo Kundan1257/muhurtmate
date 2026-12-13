@@ -15,6 +15,6 @@ View your app in AI Studio: https://ai.studio/apps/drive/1_oqwRKOn3VwKfU9JutLRH0
 
 1. Install dependencies:
    `npm install`
-2. Set `VITE_GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key. For compatibility, Vite also maps `GEMINI_API_KEY` to this client variable.
+2. For local `vite` development, set `VITE_GEMINI_API_KEY` in `.env.local`; this key is used only on `localhost`. In production, set `GEMINI_API_KEY` as a Vercel environment variable for the serverless `/api/ask` route. Do not add a Gemini key to production client environment variables.
 3. Run the app:
    `npm run dev`
