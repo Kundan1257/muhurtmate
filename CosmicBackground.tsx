@@ -166,6 +166,56 @@ const addOrbit = (parent: THREE.Object3D, radius: number, color: number, opacity
   return orbit;
 };
 
+const createDynamicLine = (color: number, opacity: number, pointCount = 17) => {
+  const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array(pointCount * 3);
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  const material = new THREE.LineBasicMaterial({
+    color,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false
+  });
+  const line = new THREE.Line(geometry, material);
+  line.frustumCulled = false;
+  return line;
+};
+
+const updateLightning = (
+  line: THREE.Line,
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+  amplitude: number,
+  random: () => number
+) => {
+  const points = [start.clone(), end.clone()];
+  let displacement = amplitude;
+  while (points.length < 17) {
+    const next: THREE.Vector3[] = [];
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const first = points[index];
+      const second = points[index + 1];
+      const midpoint = first.clone().add(second).multiplyScalar(0.5);
+      midpoint.add(new THREE.Vector3(
+        (random() - 0.5) * displacement,
+        (random() - 0.5) * displacement,
+        (random() - 0.5) * displacement * 0.5
+      ));
+      next.push(first, midpoint);
+    }
+    next.push(points[points.length - 1]);
+    points.splice(0, points.length, ...next);
+    displacement *= 0.52;
+  }
+
+  const attribute = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+  points.forEach((point, index) => attribute.setXYZ(index, point.x, point.y, point.z));
+  attribute.needsUpdate = true;
+  line.geometry.computeBoundingSphere();
+};
+
 const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const destinationPosition = useRef(CAMERA_TARGETS.home.position.clone());
@@ -200,7 +250,7 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -263,6 +313,24 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       depthWrite: false
     }));
     scene.add(stars);
+
+    const dustGeometry = new THREE.BufferGeometry();
+    const dustPositions = new Float32Array(240 * 3);
+    for (let index = 0; index < 240; index += 1) {
+      dustPositions[index * 3] = (random() - 0.5) * 22;
+      dustPositions[index * 3 + 1] = (random() - 0.5) * 18;
+      dustPositions[index * 3 + 2] = -3 + random() * -9;
+    }
+    dustGeometry.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    const nebulaDust = new THREE.Points(dustGeometry, new THREE.PointsMaterial({
+      color: '#a8e8f4',
+      size: 0.035,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    scene.add(nebulaDust);
 
     const sun = new THREE.Group();
     sun.position.copy(sunPosition);
@@ -405,13 +473,221 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       zodiac.add(marker);
     }
 
+    const lightningMaterialColors = [0xffd700, 0x7df9ff];
+    const orbitLightning = lightningMaterialColors.map((color) => {
+      const line = createDynamicLine(color, 0);
+      solarSystem.add(line);
+      return line;
+    });
+    const solarArcs = Array.from({ length: 3 }, (_, arcIndex) => {
+      const points = Array.from({ length: 25 }, (_, pointIndex) => {
+        const progress = pointIndex / 24;
+        const angle = -Math.PI * 0.84 + progress * Math.PI * 0.68 + arcIndex * 0.28;
+        const radius = 0.54 + Math.sin(progress * Math.PI) * (0.32 + arcIndex * 0.04);
+        return new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, 0.05 + arcIndex * 0.025);
+      });
+      const geometry = new THREE.BufferGeometry().setFromPoints(points);
+      const material = new THREE.LineBasicMaterial({
+        color: arcIndex === 1 ? '#7df9ff' : '#ffd46a',
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const arc = new THREE.Line(geometry, material);
+      arc.frustumCulled = false;
+      sun.add(arc);
+      return { arc, phase: arcIndex * 1.7 };
+    });
+
+    const tickRings = [0, 1].map((ringIndex) => {
+      const vertices: number[] = [];
+      const count = 72;
+      const radius = ringIndex === 0 ? 5.78 : 6.3;
+      for (let index = 0; index < count; index += 1) {
+        const angle = (index / count) * Math.PI * 2;
+        const tickLength = index % 6 === 0 ? 0.19 : 0.075;
+        vertices.push(
+          Math.cos(angle) * (radius - tickLength / 2),
+          Math.sin(angle) * (radius - tickLength / 2),
+          ringIndex * 0.02,
+          Math.cos(angle) * (radius + tickLength / 2),
+          Math.sin(angle) * (radius + tickLength / 2),
+          ringIndex * 0.02
+        );
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      const material = new THREE.LineBasicMaterial({
+        color: ringIndex === 0 ? '#7df9ff' : '#e3bf58',
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const ring = new THREE.LineSegments(geometry, material);
+      const group = new THREE.Group();
+      group.add(ring);
+      solarSystem.add(group);
+      return { group, direction: ringIndex === 0 ? 1 : -1 };
+    });
+
+    const pulseGeometry = new THREE.RingGeometry(0.92, 1, 96);
+    const pulses = [0, 1].map((index) => {
+      const material = new THREE.MeshBasicMaterial({
+        color: index === 0 ? '#ffd700' : '#7df9ff',
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const ring = new THREE.Mesh(pulseGeometry, material);
+      ring.position.copy(sunPosition);
+      ring.position.z = 0.1 + index * 0.02;
+      ring.visible = false;
+      scene.add(ring);
+      return { ring, material, offset: index * 2.1 };
+    });
+
+    const meteors = Array.from({ length: 7 }, (_, index) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, -0.9, 0.48, 0], 3));
+      const material = new THREE.LineBasicMaterial({
+        color: index % 2 === 0 ? '#7df9ff' : '#ffe4a0',
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const trail = new THREE.Line(geometry, material);
+      const head = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexture ?? undefined,
+        color: index % 2 === 0 ? '#7df9ff' : '#ffe4a0',
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      }));
+      head.scale.set(0.48, 0.48, 1);
+      scene.add(trail, head);
+      return {
+        trail,
+        head,
+        x: -18 - index * 3.4,
+        y: 8 + index * 1.65,
+        z: -6 - (index % 3) * 1.7,
+        speed: 8 + (index % 3) * 2.2,
+        delay: index * 1.25,
+        material
+      };
+    });
+
+    type EnergyBurst = {
+      group: THREE.Group;
+      ring: THREE.Mesh;
+      ringMaterial: THREE.MeshBasicMaterial;
+      bolt: THREE.Line;
+      boltMaterial: THREE.LineBasicMaterial;
+      particles: THREE.Points;
+      particlePositions: THREE.BufferAttribute;
+      velocities: Float32Array;
+      age: number;
+      active: boolean;
+    };
+    const bursts: EnergyBurst[] = Array.from({ length: 3 }, () => {
+      const group = new THREE.Group();
+      const ringMaterial = new THREE.MeshBasicMaterial({
+        color: '#7df9ff',
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const ring = new THREE.Mesh(pulseGeometry, ringMaterial);
+      const bolt = createDynamicLine(0xffd700, 0);
+      const boltMaterial = bolt.material as THREE.LineBasicMaterial;
+      const particleGeometry = new THREE.BufferGeometry();
+      const particlePositions = new THREE.BufferAttribute(new Float32Array(20 * 3), 3)
+        .setUsage(THREE.DynamicDrawUsage);
+      particleGeometry.setAttribute('position', particlePositions);
+      const particles = new THREE.Points(particleGeometry, new THREE.PointsMaterial({
+        map: glowTexture ?? undefined,
+        color: '#c8fbff',
+        size: 0.2,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      }));
+      group.add(ring, bolt, particles);
+      group.visible = false;
+      scene.add(group);
+      return {
+        group,
+        ring,
+        ringMaterial,
+        bolt,
+        boltMaterial,
+        particles,
+        particlePositions,
+        velocities: new Float32Array(20 * 3),
+        age: 0,
+        active: false
+      };
+    });
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const skyPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const burstIntersection = new THREE.Vector3();
+    const triggerBurst = (point: THREE.Vector3) => {
+      const burst = bursts.find((candidate) => !candidate.active) ?? bursts[0];
+      burst.group.position.copy(point);
+      burst.group.visible = true;
+      burst.active = true;
+      burst.age = 0;
+      burst.ring.scale.setScalar(0.05);
+      burst.ringMaterial.opacity = 0.52;
+      burst.boltMaterial.color.setHex(Math.random() < 0.5 ? 0xffd700 : 0x7df9ff);
+      burst.boltMaterial.opacity = 0.95;
+      updateLightning(
+        burst.bolt,
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3((Math.random() - 0.5) * 1.8, (Math.random() - 0.5) * 1.8, (Math.random() - 0.5) * 0.5),
+        0.48,
+        random
+      );
+      burst.particles.position.set(0, 0, 0);
+      for (let index = 0; index < 20; index += 1) {
+        const angle = random() * Math.PI * 2;
+        const speed = 0.65 + random() * 2.2;
+        burst.velocities[index * 3] = Math.cos(angle) * speed;
+        burst.velocities[index * 3 + 1] = Math.sin(angle) * speed;
+        burst.velocities[index * 3 + 2] = (random() - 0.5) * speed * 0.5;
+        burst.particlePositions.setXYZ(index, 0, 0, 0);
+      }
+      burst.particlePositions.needsUpdate = true;
+      (burst.particles.material as THREE.PointsMaterial).opacity = 0.9;
+    };
+
     let activePointerId: number | null = null;
     let previousPointerX = 0;
     let previousPointerY = 0;
+    let pointerDownX = 0;
+    let pointerDownY = 0;
     const handlePointerDown = (event: PointerEvent) => {
       activePointerId = event.pointerId;
       previousPointerX = event.clientX;
       previousPointerY = event.clientY;
+      pointerDownX = event.clientX;
+      pointerDownY = event.clientY;
       renderer.domElement.setPointerCapture(event.pointerId);
       renderer.domElement.style.cursor = 'grabbing';
     };
@@ -428,6 +704,18 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
     };
     const handlePointerEnd = (event: PointerEvent) => {
       if (event.pointerId !== activePointerId) return;
+      const clickDistance = Math.hypot(event.clientX - pointerDownX, event.clientY - pointerDownY);
+      if (clickDistance < 9 && event.clientY - container.getBoundingClientRect().top < container.clientHeight * 0.7) {
+        const bounds = renderer.domElement.getBoundingClientRect();
+        pointerNdc.set(
+          ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+          -((event.clientY - bounds.top) / bounds.height) * 2 + 1
+        );
+        raycaster.setFromCamera(pointerNdc, camera);
+        if (raycaster.ray.intersectPlane(skyPlane, burstIntersection)) {
+          triggerBurst(burstIntersection);
+        }
+      }
       activePointerId = null;
       renderer.domElement.style.cursor = 'grab';
       if (renderer.domElement.hasPointerCapture(event.pointerId)) {
@@ -443,6 +731,7 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
     let frameId = 0;
     const animationStart = performance.now();
     let previousTime = animationStart;
+    let nextLightningAt = 1.7;
     const animate = () => {
       frameId = window.requestAnimationFrame(animate);
       const currentTime = performance.now();
@@ -458,7 +747,84 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
         pivot.rotation.z += speed * delta;
       });
       zodiac.rotation.z = elapsed * 0.006;
+      tickRings.forEach(({ group, direction }) => {
+        group.rotation.z = elapsed * 0.024 * direction;
+      });
       sun.scale.setScalar(1 + Math.sin(elapsed * 1.7) * 0.025);
+      solarArcs.forEach(({ arc, phase }) => {
+        arc.rotation.z = Math.sin(elapsed * 0.7 + phase) * 0.08;
+        (arc.material as THREE.LineBasicMaterial).opacity = 0.2 + (Math.sin(elapsed * 2.1 + phase) + 1) * 0.12;
+      });
+      if (elapsed >= nextLightningAt) {
+        nextLightningAt = elapsed + 2.2 + random() * 1.8;
+        const angle = random() * Math.PI * 2;
+        const radius = 2.9 + random() * 2.6;
+        const endpoint = new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, (random() - 0.5) * 0.35);
+        const line = orbitLightning[Math.floor(random() * orbitLightning.length)];
+        (line.material as THREE.LineBasicMaterial).color.setHex(random() < 0.5 ? 0xffd700 : 0x7df9ff);
+        updateLightning(line, new THREE.Vector3(0.48, 0.35, 0.02), endpoint, 0.58, random);
+        (line.material as THREE.LineBasicMaterial).opacity = 0.92;
+      }
+      orbitLightning.forEach((line) => {
+        const material = line.material as THREE.LineBasicMaterial;
+        material.opacity = Math.max(0, material.opacity - delta * 2.2);
+      });
+      pulses.forEach(({ ring, material, offset }) => {
+        const pulseAge = (elapsed + offset) % 4.8;
+        if (pulseAge < 1.9) {
+          ring.visible = true;
+          ring.scale.setScalar(0.8 + pulseAge * 2.65);
+          material.opacity = (1 - pulseAge / 1.9) * 0.28;
+        } else {
+          ring.visible = false;
+          material.opacity = 0;
+        }
+      });
+      meteors.forEach((meteor) => {
+        const travel = (elapsed - meteor.delay) * meteor.speed;
+        if (travel < 0) {
+          meteor.trail.visible = false;
+          meteor.head.visible = false;
+          return;
+        }
+        const x = meteor.x + (travel % 44);
+        const y = meteor.y - (travel % 44) * 0.52;
+        const visible = x < 20 && y > -13;
+        meteor.trail.visible = visible;
+        meteor.head.visible = visible;
+        meteor.material.opacity = visible ? 0.72 : 0;
+        meteor.trail.position.set(x, y, meteor.z);
+        meteor.head.position.set(x, y, meteor.z);
+      });
+      nebulaDust.rotation.y = elapsed * 0.006;
+      nebulaDust.rotation.x = Math.sin(elapsed * 0.12) * 0.025;
+      bursts.forEach((burst) => {
+        if (!burst.active) return;
+        burst.age += delta;
+        const progress = burst.age / 0.9;
+        if (progress >= 1) {
+          burst.active = false;
+          burst.group.visible = false;
+          burst.boltMaterial.opacity = 0;
+          burst.ringMaterial.opacity = 0;
+          (burst.particles.material as THREE.PointsMaterial).opacity = 0;
+          return;
+        }
+        burst.ring.scale.setScalar(0.05 + progress * 2.4);
+        burst.ringMaterial.opacity = (1 - progress) * 0.52;
+        burst.boltMaterial.opacity = progress < 0.18 ? 0.95 : Math.max(0, (1 - progress) * 0.65);
+        (burst.particles.material as THREE.PointsMaterial).opacity = (1 - progress) * 0.9;
+        for (let index = 0; index < 20; index += 1) {
+          const age = burst.age;
+          burst.particlePositions.setXYZ(
+            index,
+            burst.velocities[index * 3] * age,
+            burst.velocities[index * 3 + 1] * age,
+            burst.velocities[index * 3 + 2] * age
+          );
+        }
+        burst.particlePositions.needsUpdate = true;
+      });
       (stars.material as THREE.PointsMaterial).opacity = 0.66 + Math.sin(elapsed * 1.5) * 0.12;
       camera.position.lerp(destinationPosition.current, 0.025);
       currentLookAt.lerp(destinationLookAt.current, 0.025);
@@ -472,7 +838,7 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       if (!clientWidth || !clientHeight) return;
       camera.aspect = clientWidth / clientHeight;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(clientWidth, clientHeight);
     };
     window.addEventListener('resize', resize);
