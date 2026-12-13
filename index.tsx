@@ -22,7 +22,8 @@ import {
   MessageCircleQuestion,
   Sparkles,
   SendHorizontal,
-  Trash2
+  Trash2,
+  Share2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MhahPanchang } from 'mhah-panchang';
@@ -64,6 +65,8 @@ interface TranslationSet {
   upcomingMuhurats: string;
   saveButton: string;
   saveSuccess: string;
+  shareButton: string;
+  shareSuccess: string;
   deleteSaved: string;
   noSaved: string;
   noSavedSub: string;
@@ -111,6 +114,8 @@ const translations: Record<Lang, TranslationSet> = {
     upcomingMuhurats: "आगामी शुभ मुहूर्त",
     saveButton: "यह मुहूर्त सहेजें",
     saveSuccess: "मुहूर्त सफलतापूर्वक सहेजा गया",
+    shareButton: "WhatsApp पर साझा करें",
+    shareSuccess: "कार्ड तैयार है!",
     deleteSaved: "हटाएं",
     noSaved: "कोई सहेजा गया मुहूर्त नहीं",
     noSavedSub: "आपके शुभ मुहूर्त यहां दिखाई देंगे।",
@@ -173,6 +178,8 @@ const translations: Record<Lang, TranslationSet> = {
     upcomingMuhurats: "Upcoming Shubh Muhurats",
     saveButton: "Save this Muhurat",
     saveSuccess: "Muhurat saved successfully",
+    shareButton: "Share on WhatsApp",
+    shareSuccess: "Card ready to share!",
     deleteSaved: "Delete",
     noSaved: "No Saved Muhurats",
     noSavedSub: "Your auspicious dates will appear here for easy access.",
@@ -331,6 +338,100 @@ const formatTime = (date: Date, timeZone: string, lang: Lang): string =>
 
 const formatRange = (start: Date, end: Date, timeZone: string, lang: Lang): string =>
   `${formatTime(start, timeZone, lang)} - ${formatTime(end, timeZone, lang)}`;
+
+interface MuhuratCardDetails {
+  categoryTitle: string;
+  date: string;
+  day: string;
+  timeRange: string;
+  label: string;
+}
+
+const generateMuhuratCard = async (details: MuhuratCardDetails, lang: Lang): Promise<File> => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create a canvas context for the Muhurat card.');
+
+  const background = context.createLinearGradient(0, 0, canvas.width, canvas.height);
+  background.addColorStop(0, '#450a0a');
+  background.addColorStop(1, '#7f1d1d');
+  context.fillStyle = background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.strokeStyle = '#D4AF37';
+  context.lineWidth = 5;
+  context.strokeRect(34, 34, canvas.width - 68, canvas.height - 68);
+  context.lineWidth = 2;
+  context.strokeRect(48, 48, canvas.width - 96, canvas.height - 96);
+
+  context.textAlign = 'center';
+  context.fillStyle = '#D4AF37';
+  context.font = '700 42px "Noto Sans Devanagari", sans-serif';
+  context.fillText('ॐ श्री गणेशाय नमः', canvas.width / 2, 150);
+  context.font = '700 32px sans-serif';
+  context.fillText('MuhurtMate', canvas.width / 2, 205);
+  context.beginPath();
+  context.moveTo(250, 250);
+  context.lineTo(830, 250);
+  context.strokeStyle = '#D4AF37';
+  context.lineWidth = 2;
+  context.stroke();
+
+  const categoryFont = lang === 'hi'
+    ? '700 56px "Noto Sans Devanagari", sans-serif'
+    : '700 56px sans-serif';
+  context.font = categoryFont;
+  context.fillStyle = '#fff8dc';
+  context.fillText(details.categoryTitle, canvas.width / 2, 365, 900);
+
+  context.fillStyle = '#D4AF37';
+  context.font = '700 30px sans-serif';
+  context.fillText(lang === 'hi' ? 'शुभ तिथि' : 'AUSPICIOUS DATE', canvas.width / 2, 475);
+  context.fillStyle = '#fff8dc';
+  context.font = lang === 'hi'
+    ? '600 42px "Noto Sans Devanagari", sans-serif'
+    : '600 42px sans-serif';
+  context.fillText(details.date, canvas.width / 2, 535, 900);
+  context.fillStyle = '#f5d98b';
+  context.font = lang === 'hi'
+    ? '500 34px "Noto Sans Devanagari", sans-serif'
+    : '500 34px sans-serif';
+  context.fillText(details.day, canvas.width / 2, 595, 900);
+
+  context.fillStyle = '#D4AF37';
+  context.font = '700 30px sans-serif';
+  context.fillText(lang === 'hi' ? 'शुभ समय' : 'SHUBH TIME', canvas.width / 2, 720);
+  context.fillStyle = '#fff8dc';
+  context.font = '700 48px sans-serif';
+  context.fillText(details.timeRange, canvas.width / 2, 790, 900);
+
+  context.fillStyle = 'rgba(255, 248, 220, 0.1)';
+  context.strokeStyle = 'rgba(212, 175, 55, 0.7)';
+  context.lineWidth = 2;
+  context.beginPath();
+  context.roundRect(110, 875, 860, 170, 28);
+  context.fill();
+  context.stroke();
+  context.fillStyle = '#f5d98b';
+  context.font = lang === 'hi'
+    ? '600 34px "Noto Sans Devanagari", sans-serif'
+    : '600 34px sans-serif';
+  context.fillText(details.label, canvas.width / 2, 975, 790);
+
+  context.fillStyle = 'rgba(255, 248, 220, 0.55)';
+  context.font = '500 24px sans-serif';
+  context.fillText('muhurtmate.vercel.app', canvas.width / 2, 1260);
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => {
+      if (result) resolve(result);
+      else reject(new Error('Unable to export the Muhurat card as a PNG.'));
+    }, 'image/png');
+  });
+  return new File([blob], 'muhurtmate-muhurat.png', { type: 'image/png' });
+};
 
 const getDayWindows = (date: Date, latitude: number, longitude: number, timeZone: string) => {
   const panchang = new MhahPanchang();
@@ -579,6 +680,43 @@ const App = () => {
       ? current
       : [...current, muhurat]);
     showToast(t.saveSuccess);
+  };
+
+  const handleShareMuhurat = async (details: MuhuratCardDetails) => {
+    try {
+      const file = await generateMuhuratCard(details, lang);
+      const caption = [
+        details.categoryTitle,
+        `${details.date} (${details.day})`,
+        `${lang === 'hi' ? 'शुभ समय' : 'Shubh time'}: ${details.timeRange}`,
+        details.label,
+        'muhurtmate.vercel.app'
+      ].join('\n');
+
+      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: details.categoryTitle, text: caption });
+        showToast(t.shareSuccess);
+        return;
+      }
+
+      const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(caption)}`;
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      const downloadUrl = URL.createObjectURL(file);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = downloadUrl;
+      downloadLink.download = 'muhurtmate-muhurat.png';
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      showToast(t.shareSuccess);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      console.error('Unable to generate or share the Muhurat card.', error);
+      showToast(lang === 'hi'
+        ? 'कार्ड साझा नहीं हो पाया। कृपया फिर से प्रयास करें।'
+        : 'Could not share the card. Please try again.');
+    }
   };
 
   const handleAskSubmit = async () => {
@@ -875,13 +1013,28 @@ const App = () => {
                   <span>{d.timeRange}</span>
                 </div>
 
-                <button 
-                  onClick={() => saveMuhurat({ ...d, categoryId: selectedCategoryId })}
-                  className="pointer-events-auto w-full py-3.5 bg-[#450a0a] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-2 text-sm shadow-xl shadow-red-900/20 active:scale-95 transition-all uppercase tracking-widest"
-                >
-                  <Bookmark size={16} />
-                  {t.saveButton}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => saveMuhurat({ ...d, categoryId: selectedCategoryId })}
+                    className="pointer-events-auto flex-1 py-3.5 bg-[#450a0a] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-2 text-xs shadow-xl shadow-red-900/20 active:scale-95 transition-all uppercase tracking-widest"
+                  >
+                    <Bookmark size={16} />
+                    {t.saveButton}
+                  </button>
+                  <button
+                    onClick={() => handleShareMuhurat({
+                      categoryTitle: cat.title,
+                      date: d.date,
+                      day: d.day,
+                      timeRange: d.timeRange,
+                      label: d.label
+                    })}
+                    className="pointer-events-auto flex-1 py-3.5 border border-[#D4AF37] text-[#450a0a] font-black rounded-xl flex items-center justify-center gap-2 text-xs active:scale-95 transition-all uppercase tracking-widest"
+                  >
+                    <Share2 size={16} />
+                    {t.shareButton}
+                  </button>
+                </div>
               </motion.div>
             ))}
           </div>
@@ -955,6 +1108,29 @@ const App = () => {
           </div>
         </div>
       </div>
+
+      <button
+        onClick={() => {
+          const today = getDateParts(new Date(), location.timeZone);
+          const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
+          const label = dailyPanchang
+            ? `${dailyPanchang.pakshaIndex === 0 ? (lang === 'hi' ? 'शुक्ल' : 'Shukla') : (lang === 'hi' ? 'कृष्ण' : 'Krishna')} ${TITHI_NAMES[lang][dailyPanchang.tithiIndex]} · ${NAKSHATRA_NAMES[lang][dailyPanchang.nakshatraIndex]}`
+            : (lang === 'hi' ? 'पंचांग उपलब्ध नहीं' : 'Panchang unavailable');
+          void handleShareMuhurat({
+            categoryTitle: t.panchangTitle,
+            date: todayStr,
+            day: WEEKDAY_NAMES[lang][weekday],
+            timeRange: dailyPanchang
+              ? formatRange(dailyPanchang.abhijitStart, dailyPanchang.abhijitEnd, location.timeZone, lang)
+              : '—',
+            label
+          });
+        }}
+        className="pointer-events-auto w-full py-3.5 border border-[#D4AF37] text-[#D4AF37] font-black rounded-xl flex items-center justify-center gap-2 text-sm active:scale-95 transition-all uppercase tracking-widest"
+      >
+        <Share2 size={18} />
+        {lang === 'hi' ? 'आज का पंचांग साझा करें' : "Share Today's Panchang"}
+      </button>
     </div>
   );
 
@@ -997,6 +1173,19 @@ const App = () => {
                 <span>{muhurat.timeRange}</span>
                 <span className="text-right">{muhurat.label}</span>
               </div>
+              <button
+                onClick={() => handleShareMuhurat({
+                  categoryTitle: t.categories[muhurat.categoryId]?.title ?? muhurat.categoryId,
+                  date: muhurat.date,
+                  day: muhurat.day,
+                  timeRange: muhurat.timeRange,
+                  label: muhurat.label
+                })}
+                className="pointer-events-auto mt-4 w-full py-3 border border-[#D4AF37] text-[#450a0a] font-black rounded-xl flex items-center justify-center gap-2 text-xs active:scale-95 transition-all uppercase tracking-widest"
+              >
+                <Share2 size={16} />
+                {t.shareButton}
+              </button>
             </div>
           ))}
         </div>
