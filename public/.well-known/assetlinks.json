@@ -1,1 +1,8 @@
-[]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.muhurtmate.twa",
+        "sha256_cert_fingerprints": ["08:04:B1:8F:07:53:3B:02:7A:C2:61:D1:E1:50:04:F1:90:4C:39:E6:A3:6C:99:FE:F8:75:D6:FD:81:25:DF:1E"]
+      }
+    }]
