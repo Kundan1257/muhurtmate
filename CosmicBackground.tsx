@@ -1,19 +1,48 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
-type View = 'home' | 'panchang' | 'saved' | 'about' | 'category' | 'ask' | 'horoscope';
+type View = 'home' | 'panchang' | 'saved' | 'about' | 'privacy' | 'category' | 'ask' | 'horoscope';
+type Lang = 'hi' | 'en';
+type CelestialBodyKey = 'sun' | 'moon' | 'mars' | 'mercury' | 'jupiter' | 'venus' | 'saturn' | 'rahu' | 'ketu';
 
 interface CosmicBackgroundProps {
   view: View;
+  lang: Lang;
   tithiIndex: number;
   pakshaIndex: number;
 }
 
+const CELESTIAL_LABELS: Record<Lang, Record<CelestialBodyKey, string>> = {
+  hi: {
+    sun: 'सूर्य',
+    moon: 'चंद्र',
+    mars: 'मंगल',
+    mercury: 'बुध',
+    jupiter: 'बृहस्पति',
+    venus: 'शुक्र',
+    saturn: 'शनि',
+    rahu: 'राहु',
+    ketu: 'केतु'
+  },
+  en: {
+    sun: 'Sun',
+    moon: 'Moon',
+    mars: 'Mars',
+    mercury: 'Mercury',
+    jupiter: 'Jupiter',
+    venus: 'Venus',
+    saturn: 'Saturn',
+    rahu: 'Rahu',
+    ketu: 'Ketu'
+  }
+};
+
 const CAMERA_TARGETS: Record<View, { position: THREE.Vector3; lookAt: THREE.Vector3 }> = {
-  home: { position: new THREE.Vector3(0, 0, 15), lookAt: new THREE.Vector3(0, 0, 0) },
+  home: { position: new THREE.Vector3(0, 0, 17.25), lookAt: new THREE.Vector3(0, 0, 0) },
   panchang: { position: new THREE.Vector3(0.8, -0.35, 14.8), lookAt: new THREE.Vector3(-0.2, 0.2, 0) },
   saved: { position: new THREE.Vector3(-0.65, -0.2, 15), lookAt: new THREE.Vector3(0.1, 0.1, 0) },
   about: { position: new THREE.Vector3(0.25, 0.5, 15.2), lookAt: new THREE.Vector3(0, -0.15, 0) },
+  privacy: { position: new THREE.Vector3(0.25, 0.5, 15.2), lookAt: new THREE.Vector3(0, -0.15, 0) },
   category: { position: new THREE.Vector3(0.5, 0.25, 14.7), lookAt: new THREE.Vector3(-0.15, -0.15, 0) },
   ask: { position: new THREE.Vector3(-0.55, 0.35, 15.1), lookAt: new THREE.Vector3(0.15, -0.1, 0) },
   horoscope: { position: new THREE.Vector3(-0.45, 0.5, 14.9), lookAt: new THREE.Vector3(0.1, -0.1, 0) }
@@ -216,10 +245,12 @@ const updateLightning = (
   line.geometry.computeBoundingSphere();
 };
 
-const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundProps) => {
+const CosmicBackground = ({ view, lang, tithiIndex, pakshaIndex }: CosmicBackgroundProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const destinationPosition = useRef(CAMERA_TARGETS.home.position.clone());
   const destinationLookAt = useRef(CAMERA_TARGETS.home.lookAt.clone());
+  const viewRef = useRef(view);
+  const languageRef = useRef(lang);
   const lunarPhase = (tithiIndex % 15) + (pakshaIndex === 0 ? 0.5 : 15.5);
   const moonAngle = Math.PI / 2 + (lunarPhase / 30) * Math.PI * 2;
   const moonAngleRef = useRef(moonAngle);
@@ -227,7 +258,12 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
   useEffect(() => {
     destinationPosition.current.copy(CAMERA_TARGETS[view].position);
     destinationLookAt.current.copy(CAMERA_TARGETS[view].lookAt);
+    viewRef.current = view;
   }, [view]);
+
+  useEffect(() => {
+    languageRef.current = lang;
+  }, [lang]);
 
   useEffect(() => {
     moonAngleRef.current = moonAngle;
@@ -239,7 +275,7 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
 
     const scene = new THREE.Scene();
     scene.background = null;
-    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(container.clientWidth <= 600 ? 88 : 48, 1, 0.1, 100);
     camera.position.set(0, 0, 15);
 
     let renderer: THREE.WebGLRenderer;
@@ -260,12 +296,15 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
     renderer.domElement.style.pointerEvents = 'auto';
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
+    const labelLayer = document.createElement('div');
+    labelLayer.className = 'celestial-label-layer';
+    container.appendChild(labelLayer);
 
     const ambientLight = new THREE.AmbientLight('#a6a2c6', 0.42);
     scene.add(ambientLight);
 
     const glowTexture = createGlowTexture();
-    const sunPosition = new THREE.Vector3(0, 4.8, -0.5);
+    const sunPosition = new THREE.Vector3(0, 5.2, -0.5);
     const sunlight = new THREE.DirectionalLight('#fff0c1', 3.2);
     sunlight.position.copy(sunPosition);
     scene.add(sunlight);
@@ -432,12 +471,21 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
     moonPivot.add(moon);
     addOrbit(earthSystem, 2.25, 0xd4af37, 0.24);
 
-    const planetSpecs = [
-      { radius: 2.9, size: 0.1, color: '#ad6548', speed: 0.12, angle: 0.7 },
-      { radius: 3.55, size: 0.12, color: '#8ac6c0', speed: -0.09, angle: 2.45 },
-      { radius: 4.2, size: 0.2, color: '#dfb578', speed: 0.055, angle: 4.2 },
-      { radius: 4.85, size: 0.14, color: '#e0a7bd', speed: -0.042, angle: 5.2 },
-      { radius: 5.5, size: 0.18, color: '#c6a575', speed: 0.032, angle: 3.25 }
+    const planetSpecs: Array<{
+      key: Exclude<CelestialBodyKey, 'sun' | 'moon'>;
+      radius: number;
+      size: number;
+      color: string;
+      speed: number;
+      angle: number;
+    }> = [
+      { key: 'mercury', radius: 2.9, size: 0.1, color: '#ad6548', speed: 0.12, angle: 0.7 },
+      { key: 'venus', radius: 3.55, size: 0.12, color: '#8ac6c0', speed: -0.09, angle: 2.45 },
+      { key: 'mars', radius: 4.2, size: 0.2, color: '#dfb578', speed: 0.055, angle: 4.2 },
+      { key: 'jupiter', radius: 4.85, size: 0.14, color: '#e0a7bd', speed: -0.042, angle: 5.2 },
+      { key: 'saturn', radius: 5.5, size: 0.18, color: '#c6a575', speed: 0.032, angle: 3.25 },
+      { key: 'rahu', radius: 6.05, size: 0.12, color: '#76a9a8', speed: -0.024, angle: 1.45 },
+      { key: 'ketu', radius: 6.55, size: 0.11, color: '#8295b5', speed: 0.018, angle: 5.75 }
     ];
     const planets = planetSpecs.map((spec) => {
       addOrbit(solarSystem, spec.radius, 0xd4af37, 0.1);
@@ -450,15 +498,15 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       );
       planet.position.x = spec.radius;
       pivot.add(planet);
-      return { pivot, speed: spec.speed };
+      return { pivot, planet, speed: spec.speed, key: spec.key };
     });
 
     const zodiac = new THREE.Group();
     zodiac.rotation.x = 0.16;
     zodiac.position.z = -0.8;
     solarSystem.add(zodiac);
-    addOrbit(zodiac, 6.05, 0xd4af37, 0.13);
-    addOrbit(zodiac, 6.22, 0xd4af37, 0.06);
+    addOrbit(zodiac, 7.05, 0xd4af37, 0.13);
+    addOrbit(zodiac, 7.22, 0xd4af37, 0.06);
     for (let index = 0; index < 12; index += 1) {
       const angle = (index / 12) * Math.PI * 2;
       const marker = new THREE.Mesh(
@@ -469,9 +517,26 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
           opacity: 0.68
         })
       );
-      marker.position.set(Math.cos(angle) * 6.13, Math.sin(angle) * 6.13, 0);
+      marker.position.set(Math.cos(angle) * 7.13, Math.sin(angle) * 7.13, 0);
       zodiac.add(marker);
     }
+
+    const celestialBodies: Array<{ key: CelestialBodyKey; object: THREE.Object3D }> = [
+      { key: 'sun', object: sun },
+      { key: 'moon', object: moon },
+      ...planets.map(({ key, planet }) => ({ key, object: planet }))
+    ];
+    const celestialLabels = celestialBodies.map(({ key, object }) => {
+      const element = document.createElement('span');
+      element.className = 'celestial-label';
+      element.dataset.body = key;
+      labelLayer.appendChild(element);
+      return { key, object, element };
+    });
+    const labelWorldPosition = new THREE.Vector3();
+    const labelScreenPosition = new THREE.Vector3();
+    let previousLabelLanguage: Lang | null = null;
+    let previousLabelView: View | null = null;
 
     const lightningMaterialColors = [0xffd700, 0x7df9ff];
     const orbitLightning = lightningMaterialColors.map((color) => {
@@ -829,6 +894,35 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       camera.position.lerp(destinationPosition.current, 0.025);
       currentLookAt.lerp(destinationLookAt.current, 0.025);
       camera.lookAt(currentLookAt);
+      const activeLanguage = languageRef.current;
+      const activeView = viewRef.current;
+      if (activeLanguage !== previousLabelLanguage) {
+        celestialLabels.forEach(({ key, element }) => {
+          element.textContent = CELESTIAL_LABELS[activeLanguage][key];
+          element.classList.toggle('lang-hi', activeLanguage === 'hi');
+        });
+        previousLabelLanguage = activeLanguage;
+      }
+      if (activeView !== previousLabelView) {
+        labelLayer.style.display = activeView === 'home' ? 'block' : 'none';
+        previousLabelView = activeView;
+      }
+      if (activeView === 'home') {
+        celestialLabels.forEach(({ object, element }) => {
+          object.getWorldPosition(labelWorldPosition);
+          labelScreenPosition.copy(labelWorldPosition).project(camera);
+          const visible =
+            labelScreenPosition.z >= -1 &&
+            labelScreenPosition.z <= 1 &&
+            Math.abs(labelScreenPosition.x) <= 1 &&
+            Math.abs(labelScreenPosition.y) <= 1;
+          element.style.display = visible ? 'block' : 'none';
+          if (visible) {
+            element.style.left = `${(labelScreenPosition.x * 0.5 + 0.5) * container.clientWidth}px`;
+            element.style.top = `${(-labelScreenPosition.y * 0.5 + 0.5) * container.clientHeight}px`;
+          }
+        });
+      }
       renderer.render(scene, camera);
     };
     animate();
@@ -837,6 +931,7 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       const { clientWidth, clientHeight } = container;
       if (!clientWidth || !clientHeight) return;
       camera.aspect = clientWidth / clientHeight;
+      camera.fov = clientWidth <= 600 ? 88 : 48;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(clientWidth, clientHeight);
@@ -869,6 +964,7 @@ const CosmicBackground = ({ view, tithiIndex, pakshaIndex }: CosmicBackgroundPro
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
+      labelLayer.remove();
     };
   }, []);
 

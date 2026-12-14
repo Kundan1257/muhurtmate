@@ -812,7 +812,7 @@ const App = () => {
   const LanguageToggle = () => (
     <button 
       onClick={toggleLang}
-      className="fixed top-8 right-6 z-50 bg-[#FFFDF5]/10 backdrop-blur-md border border-white/20 p-2 rounded-xl flex items-center gap-2 text-white hover:bg-white/20 transition-all shadow-lg active:scale-95"
+      className="fixed top-2 right-4 z-50 bg-[#FFFDF5]/10 backdrop-blur-md border border-white/20 p-2 rounded-xl flex items-center gap-2 text-white hover:bg-white/20 transition-all shadow-lg active:scale-95"
     >
       <Languages size={18} className="text-[#D4AF37]" />
       <span className="text-xs font-black uppercase tracking-widest">{lang === 'hi' ? 'English' : 'हिंदी'}</span>
@@ -822,7 +822,7 @@ const App = () => {
   const renderHome = () => (
     <div className="min-h-screen flex flex-col px-4 pb-28 pointer-events-none">
       <header className="text-center pt-4 relative">
-        <h1 className="text-3xl font-serif font-black text-[#D4AF37] tracking-tighter drop-shadow-md">{t.title}</h1>
+        <h1 className="heritage-title text-3xl font-serif font-black text-[#D4AF37] tracking-tighter drop-shadow-md">{t.title}</h1>
         <p className="text-white font-medium italic text-xs mt-1 tracking-wide opacity-90">“{t.subtitle}”</p>
       </header>
 
@@ -832,14 +832,14 @@ const App = () => {
         <motion.button
           whileTap={{ scale: 0.98 }}
           onClick={() => setView('panchang')}
-          className="w-full pointer-events-auto rounded-xl border border-[#D4AF37]/30 bg-[#1a0404]/35 backdrop-blur-md px-3 py-2 flex items-center justify-between text-white mb-2"
+          className="w-full pointer-events-auto rounded-xl border border-[#D4AF37]/30 bg-[#1a0404]/35 backdrop-blur-md px-3 py-1.5 flex items-center justify-between text-white mb-2"
         >
-          <span className="text-xs font-bold text-[#D4AF37]">{t.panchangTitle}</span>
+          <span className="heritage-text text-xs font-bold text-[#D4AF37]">{t.panchangTitle}</span>
           <span className="text-[10px] text-white/70">{t.todayDate}: {todayStr}</span>
           <ArrowRight size={16} className="text-[#D4AF37]" />
         </motion.button>
 
-        <div className="grid grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {CATEGORIES_META.map((meta) => {
             const cat = t.categories[meta.id];
             return (
@@ -856,14 +856,11 @@ const App = () => {
                     setView('category');
                   }
                 }}
-                whileHover={{ scale: 1.015, rotateX: 2, rotateY: -2, boxShadow: '0 12px 40px rgba(212,175,55,0.22)' }}
-                style={{ transformStyle: 'preserve-3d', perspective: 800 }}
-                className="pointer-events-auto rounded-2xl bg-[#1a0404]/40 backdrop-blur-md border border-[#D4AF37]/30 p-2.5 flex flex-col items-center text-center gap-1.5 text-white group overflow-hidden relative"
+                whileHover={{ scale: 1.015, boxShadow: '0 8px 24px rgba(212,175,55,0.2)' }}
+                className="pointer-events-auto h-9 rounded-xl bg-[#1a0404]/70 backdrop-blur-md border border-[#D4AF37]/35 px-3 py-1 flex items-center gap-1.5 text-left text-white overflow-hidden"
               >
-                <div className="w-8 h-8 rounded-xl bg-[#450a0a]/70 flex items-center justify-center text-[#D4AF37]">
-                  <meta.icon size={20} />
-                </div>
-                <span className="text-[11px] font-bold leading-tight">{cat.title}</span>
+                <meta.icon size={14} className="shrink-0 text-[#FDE68A]" />
+                <span className="heritage-text text-[13px] font-medium leading-tight text-[#FFF4DD] whitespace-nowrap">{cat.title}</span>
               </motion.button>
             );
           })}
@@ -1075,7 +1072,7 @@ const App = () => {
   const renderPanchang = () => (
     <div className="pointer-events-none p-6 space-y-6 pb-32 pt-[22vh]">
       <header className="text-center pt-8 mb-6">
-        <h2 className="text-4xl font-serif font-black text-[#D4AF37] tracking-tight">{t.panchangTitle}</h2>
+        <h2 className="heritage-text text-4xl font-serif font-black text-[#D4AF37] tracking-tight">{t.panchangTitle}</h2>
         <div className="inline-block mt-3 px-6 py-1 bg-[#D4AF37]/10 rounded-full border border-[#D4AF37]/20">
           <p className="text-white font-black text-xs uppercase tracking-widest">{todayStr}</p>
         </div>
@@ -1322,18 +1319,19 @@ const App = () => {
   );
 
   return (
-    <div className="min-h-screen max-w-md mx-auto relative text-white selection:bg-[#D4AF37]/30">
+    <div className={`min-h-screen max-w-md mx-auto relative text-white selection:bg-[#D4AF37]/30 lang-${lang}`}>
       <LanguageToggle />
       
       <React.Suspense fallback={<div className="fixed inset-0 z-0 pointer-events-none bg-[#100307]" />}>
         <CosmicBackground
           view={view}
+          lang={lang}
           tithiIndex={dailyPanchang?.tithiIndex ?? 0}
           pakshaIndex={dailyPanchang?.pakshaIndex ?? 0}
         />
       </React.Suspense>
 
-      <main className="relative z-10 min-h-screen pointer-events-none">
+      <main className={`app-shell lang-${lang} relative z-10 min-h-screen pointer-events-none`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={`${lang}-${view === 'category' ? `category-${selectedCategoryId}` : view}`}
@@ -1356,7 +1354,7 @@ const App = () => {
 
       {/* Modern Navigation Dock */}
       <nav className="fixed bottom-0 left-0 right-0 z-50 px-6 pb-8 pointer-events-none">
-        <div className="cosmic-glass max-w-md mx-auto rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 py-4 flex justify-around items-center px-4 pointer-events-auto">
+        <div className="cosmic-glass max-w-md mx-auto rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 py-1.5 flex justify-around items-center px-4 pointer-events-auto">
           {[
             { id: 'home', icon: Home, label: t.homeNav },
             { id: 'panchang', icon: Calendar, label: t.panchangNav },
@@ -1409,8 +1407,6 @@ const App = () => {
       </AnimatePresence>
 
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,900;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-        
         body {
           font-family: 'Plus Jakarta Sans', sans-serif;
           -webkit-tap-highlight-color: transparent;
@@ -1434,8 +1430,63 @@ const App = () => {
           color: rgba(235, 230, 224, 0.78) !important;
         }
 
-        .font-serif {
-          font-family: 'Playfair Display', serif;
+        .app-shell.lang-en .font-serif {
+          font-family: 'Cormorant Garamond', serif;
+        }
+
+        .app-shell.lang-en .heritage-title {
+          font-family: 'Cinzel Decorative', 'Cormorant Garamond', serif;
+        }
+
+        .app-shell.lang-hi {
+          font-family: 'Tiro Devanagari Hindi', 'Plus Jakarta Sans', sans-serif;
+        }
+
+        .app-shell.lang-hi .font-serif {
+          font-family: 'Rozha One', 'Tiro Devanagari Hindi', serif;
+        }
+
+        .app-shell.lang-hi .heritage-title {
+          font-family: 'Rozha One', 'Tiro Devanagari Hindi', serif;
+        }
+
+        .app-shell.lang-en .heritage-text {
+          font-family: 'Cormorant Garamond', serif;
+        }
+
+        .app-shell.lang-hi .heritage-text {
+          font-family: 'Tiro Devanagari Hindi', serif;
+        }
+
+        .celestial-label-layer {
+          position: absolute;
+          inset: 0;
+          z-index: 1;
+          overflow: hidden;
+          pointer-events: none;
+        }
+
+        .celestial-label {
+          position: absolute;
+          display: none;
+          transform: translate(-50%, -135%);
+          padding: 3px 8px;
+          border: 1px solid rgba(253, 230, 138, 0.42);
+          border-radius: 9999px;
+          background: rgba(26, 4, 4, 0.78);
+          color: #FDE68A;
+          box-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+          font-family: 'Cormorant Garamond', serif;
+          font-size: 13px;
+          font-weight: 700;
+          line-height: 1.2;
+          white-space: nowrap;
+          text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+        }
+
+        .celestial-label.lang-hi {
+          font-family: 'Tiro Devanagari Hindi', serif;
+          font-size: 12px;
         }
 
         .scrollbar-hide::-webkit-scrollbar {
