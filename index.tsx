@@ -820,15 +820,15 @@ const App = () => {
   );
 
   const renderHome = () => (
-    <div className="min-h-screen flex flex-col px-4 pb-28 pointer-events-none">
+    <div className="h-full min-h-0 flex flex-col justify-between overflow-hidden px-4 pointer-events-none">
       <header className="text-center pt-4 relative">
         <h1 className="heritage-title text-3xl font-serif font-black text-[#D4AF37] tracking-tighter drop-shadow-md">{t.title}</h1>
         <p className="text-white font-medium italic text-xs mt-1 tracking-wide opacity-90">“{t.subtitle}”</p>
       </header>
 
-      <div className="h-[42vh] shrink-0 pointer-events-none" aria-hidden="true" />
+      <div className="flex-1 min-h-0 pointer-events-none" aria-hidden="true" />
 
-      <div className="mt-auto">
+      <div>
         <motion.button
           whileTap={{ scale: 0.98 }}
           onClick={() => setView('panchang')}
@@ -857,7 +857,7 @@ const App = () => {
                   }
                 }}
                 whileHover={{ scale: 1.015, boxShadow: '0 8px 24px rgba(212,175,55,0.2)' }}
-                className="pointer-events-auto h-9 rounded-xl bg-[#1a0404]/70 backdrop-blur-md border border-[#D4AF37]/35 px-3 py-1 flex items-center gap-1.5 text-left text-white overflow-hidden"
+                className="pointer-events-auto h-8 rounded-xl bg-[#1a0404]/70 backdrop-blur-md border border-[#D4AF37]/35 px-3 py-1 flex items-center gap-1.5 text-left text-white overflow-hidden"
               >
                 <meta.icon size={14} className="shrink-0 text-[#FDE68A]" />
                 <span className="heritage-text text-[13px] font-medium leading-tight text-[#FFF4DD] whitespace-nowrap">{cat.title}</span>
@@ -1319,7 +1319,7 @@ const App = () => {
   );
 
   return (
-    <div className={`min-h-screen max-w-md mx-auto relative text-white selection:bg-[#D4AF37]/30 lang-${lang}`}>
+    <div className={`${view === 'home' ? 'h-[100dvh] flex flex-col overflow-hidden' : 'min-h-screen'} max-w-md mx-auto relative text-white selection:bg-[#D4AF37]/30 lang-${lang}`}>
       <LanguageToggle />
       
       <React.Suspense fallback={<div className="fixed inset-0 z-0 pointer-events-none bg-[#100307]" />}>
@@ -1331,10 +1331,11 @@ const App = () => {
         />
       </React.Suspense>
 
-      <main className={`app-shell lang-${lang} relative z-10 min-h-screen pointer-events-none`}>
+      <main className={`app-shell lang-${lang} relative z-10 pointer-events-none ${view === 'home' ? 'flex-1 min-h-0' : 'min-h-screen'}`}>
         <AnimatePresence mode="wait">
           <motion.div
             key={`${lang}-${view === 'category' ? `category-${selectedCategoryId}` : view}`}
+            className={view === 'home' ? 'h-full' : undefined}
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 1.02 }}
@@ -1353,7 +1354,7 @@ const App = () => {
       </main>
 
       {/* Modern Navigation Dock */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 px-6 pb-8 pointer-events-none">
+      <nav className={`${view === 'home' ? 'relative z-50 px-6 pt-2 pb-3' : 'fixed bottom-0 left-0 right-0 z-50 px-6 pb-8'} pointer-events-none`}>
         <div className="cosmic-glass max-w-md mx-auto rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 py-1.5 flex justify-around items-center px-4 pointer-events-auto">
           {[
             { id: 'home', icon: Home, label: t.homeNav },

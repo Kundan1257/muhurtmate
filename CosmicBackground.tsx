@@ -38,7 +38,7 @@ const CELESTIAL_LABELS: Record<Lang, Record<CelestialBodyKey, string>> = {
 };
 
 const CAMERA_TARGETS: Record<View, { position: THREE.Vector3; lookAt: THREE.Vector3 }> = {
-  home: { position: new THREE.Vector3(0, 0, 17.25), lookAt: new THREE.Vector3(0, 0, 0) },
+  home: { position: new THREE.Vector3(0, 0, 19.84), lookAt: new THREE.Vector3(0, 0, 0) },
   panchang: { position: new THREE.Vector3(0.8, -0.35, 14.8), lookAt: new THREE.Vector3(-0.2, 0.2, 0) },
   saved: { position: new THREE.Vector3(-0.65, -0.2, 15), lookAt: new THREE.Vector3(0.1, 0.1, 0) },
   about: { position: new THREE.Vector3(0.25, 0.5, 15.2), lookAt: new THREE.Vector3(0, -0.15, 0) },
@@ -404,6 +404,7 @@ const CosmicBackground = ({ view, lang, tithiIndex, pakshaIndex }: CosmicBackgro
 
     const solarSystem = new THREE.Group();
     solarSystem.position.copy(sunPosition);
+    solarSystem.position.y -= 0.3;
     solarSystem.position.z = -0.5;
     scene.add(solarSystem);
     const earthOrbit = new THREE.Group();
